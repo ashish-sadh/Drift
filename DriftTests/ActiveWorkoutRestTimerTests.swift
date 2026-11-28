@@ -80,3 +80,19 @@ struct ActiveWorkoutRestTimerTests {
         #expect(!ActiveWorkoutView.restAnchorAlive(exercises: [], exerciseID: UUID(), setID: UUID()))
     }
 }
+
+// MARK: - Swipe-down minimize persistence
+
+/// Field report 2026-11-27: "start workout → swipe the sheet down" made the
+/// timer and the resume pill vanish, because dismiss only persisted once an
+/// exercise existed. Swipe-down must behave like the Minimize button.
+@Test func swipeDownPersistsALiveWorkoutEvenBeforeTheFirstExercise() {
+    #expect(ActiveWorkoutView.shouldPersistOnDismiss(workoutEnded: false, isLive: true, hasExercises: false))
+    #expect(ActiveWorkoutView.shouldPersistOnDismiss(workoutEnded: false, isLive: true, hasExercises: true))
+}
+
+@Test func finishedOrBackdatedEmptyWorkoutsAreNotPersistedOnDismiss() {
+    #expect(!ActiveWorkoutView.shouldPersistOnDismiss(workoutEnded: true, isLive: true, hasExercises: true))
+    #expect(!ActiveWorkoutView.shouldPersistOnDismiss(workoutEnded: false, isLive: false, hasExercises: false))
+    #expect(ActiveWorkoutView.shouldPersistOnDismiss(workoutEnded: false, isLive: false, hasExercises: true))
+}

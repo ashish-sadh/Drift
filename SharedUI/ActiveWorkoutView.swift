@@ -511,8 +511,17 @@ struct ActiveWorkoutView: View {
             }
             .onDisappear {
                 stopTimers()
-                // Only persist if workout wasn't finished or cancelled
-                if !workoutEnded && !exercises.isEmpty { persistSession() }
+                // Swipe-down is a minimize, exactly like the Minimize button —
+                // which persists even before the first exercise. Gating this on
+                // `!exercises.isEmpty` meant "start workout → swipe down" saved
+                // nothing: the clock and the resume pill just vanished (field
+                // report 2026-11-27). An empty session can't pollute history:
+                // `finalizeAbandonedSession` skips sessions with no sets.
+                // Past-date logging has no live clock, so it keeps the old gate.
+                if Self.shouldPersistOnDismiss(workoutEnded: workoutEnded, isLive: pastDate == nil,
+                                               hasExercises: !exercises.isEmpty) {
+                    persistSession()
+                }
                 // Sheet is gone: if a session was just persisted (minimize), the
                 // root pill appears; if it was finished/cancelled (session
                 // cleared), it stays hidden. setPresented re-reads which (#1167).
@@ -546,7 +555,9 @@ struct ActiveWorkoutView: View {
                             cancelRestEndNotification()
                         }
                     }
-                } else if newPhase == .background && !workoutEnded && !exercises.isEmpty {
+                } else if newPhase == .background
+                            && Self.shouldPersistOnDismiss(workoutEnded: workoutEnded, isLive: pastDate == nil,
+                                                           hasExercises: !exercises.isEmpty) {
                     // Persist immediately on background so a mid-workout app
                     // termination is recoverable — restoreSession() restores
                     // startTime and the overall timer continues from real
@@ -1098,6 +1109,14 @@ struct ActiveWorkoutView: View {
         WorkoutService.updateTemplate(id: tid, name: t.name, exercisesJson: jsonStr)
         // Re-baseline, or every later tick re-writes the same edit.
         notesAtOpen = edited
+    }
+
+    /// Whether leaving the sheet (swipe-down / backgrounding) should save the
+    /// draft session. A live workout always does — its start time is the
+    /// clock; a backdated log only once it has content.
+    nonisolated static func shouldPersistOnDismiss(workoutEnded: Bool, isLive: Bool, hasExercises: Bool) -> Bool {
+        guard !workoutEnded else { return false }
+        return isLive || hasExercises
     }
 
     private func persistSession() {
