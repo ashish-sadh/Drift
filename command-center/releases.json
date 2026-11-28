@@ -3095,5 +3095,16 @@
    "coach: anatomy knowledge base + inline muscle diagram in chat; draft and start one session",
    "\"Report a bug\" files an in-app ticket instead of linking out to GitHub"
   ]
+ },
+ {
+  "build": 384,
+  "date": "2026-11-27T18:11:22-08:00",
+  "description": "Drift Coach restored: Nebius retired Qwen3-235B + Qwen2.5-VL; coach, photo log and workout scan now run on Kimi-K3 with reasoning off",
+  "fixes": [
+   "Drift Coach replies again (text model swapped to moonshotai/Kimi-K3)",
+   "Meal photo log and workout scan read photos again (vision model swapped to Kimi-K3)",
+   "Coach turns ~1.3s: Nebius requests send reasoning_effort none so short-budget calls never come back empty"
+  ],
+  "features": []
  }
 ]
