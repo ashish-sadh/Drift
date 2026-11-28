@@ -467,6 +467,7 @@ struct ActiveWorkoutView: View {
                 if pastDate == nil {
                     let restored = restoreSession()
                     startWorkoutTimer()
+                    syncLiveActivity()
                     if restored {
                         // A restored session's notes are already whatever they
                         // were last saved as — and anything edited before the
@@ -508,7 +509,10 @@ struct ActiveWorkoutView: View {
                     }
                     captureNotesBaseline()
                 }
+                syncLiveActivity()
             }
+            .onChange(of: workoutName) { _, _ in syncLiveActivity() }
+            .onChange(of: restTimerActive) { _, _ in syncLiveActivity() }
             .onDisappear {
                 stopTimers()
                 // Swipe-down is a minimize, exactly like the Minimize button —
@@ -537,6 +541,7 @@ struct ActiveWorkoutView: View {
                         workoutTimer.invalidate()
                         startWorkoutTimer()
                     }
+                    defer { syncLiveActivity() }
                     // Update rest timer from wall-clock end time — the bar's
                     // display re-syncs itself on foreground (RestTimerBar
                     // watches scenePhase too).
@@ -971,6 +976,16 @@ struct ActiveWorkoutView: View {
             .sets.contains { $0.id == setID } ?? false
     }
 
+    /// Push the live clock + rest countdown to the lock screen / Dynamic
+    /// Island (no-op off iOS). Minimize and finish are handled by
+    /// `LiveWorkoutMonitor.refresh` once the sheet is gone.
+    private func syncLiveActivity() {
+        guard pastDate == nil, !workoutEnded else { return }
+        DriftPlatform.workoutActivity?.show(
+            .live(workoutName: workoutName, startTime: startTime,
+                  restEnd: restTimerActive ? restEndTime : nil))
+    }
+
     private func startRest(exerciseID: UUID, setID: UUID, duration: Int) {
         restTotalSeconds = duration
         restEndTime = Date().addingTimeInterval(Double(duration))
@@ -979,6 +994,9 @@ struct ActiveWorkoutView: View {
         restTimerActive = true
         restTimer.invalidate()
         startRestTimerTick()
+        // A new rest while one is running doesn't flip restTimerActive, so
+        // onChange won't fire — push the new end time explicitly.
+        syncLiveActivity()
         // Field bug 2026-05-24 (saketh): "the timer in the exercise part
         // of Drift doesn't go off unless I'm sitting on the page."
         // `Timer.scheduledTimer` runs on the main RunLoop which iOS

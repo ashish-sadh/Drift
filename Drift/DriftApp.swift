@@ -16,6 +16,7 @@ struct DriftApp: App {
         // HealthKit / WidgetKit through protocols instead of direct singletons.
         DriftPlatform.health = HealthKitService.shared
         DriftPlatform.widget = WidgetCenterRefresher()
+        DriftPlatform.workoutActivity = WorkoutLiveActivityController()
         DriftPlatform.nutritionWriter = HealthNutritionSyncService.shared
         DriftPlatform.secureStore = SecureTokenStoreKeychain()
         DriftPlatform.notifier = AppleLocalNotifier()

@@ -299,5 +299,6 @@ struct CaloriesRemainingWidget: Widget {
 struct DriftWidgetBundle: WidgetBundle {
     var body: some Widget {
         CaloriesRemainingWidget()
+        WorkoutLiveActivity()
     }
 }

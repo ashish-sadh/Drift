@@ -11,6 +11,9 @@ import FoundationNetworking
 public enum DriftPlatform {
     public static var health: HealthDataProvider?
     public static var widget: WidgetRefresher?
+    /// Lock-screen / Dynamic Island workout clock + rest countdown. iOS
+    /// installs an ActivityKit presenter; nil elsewhere = no-op.
+    public static var workoutActivity: WorkoutLiveActivityPresenting?
     /// Apple Health nutrition write-back (#934). nil on macOS/tests = no-op.
     public static var nutritionWriter: HealthNutritionWriter?
     /// Photo-library image-in seam (#1128). iOS installs a PHPicker wrapper,

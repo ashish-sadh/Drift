@@ -91,6 +91,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Drift/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Drift
+        # Lock-screen / Dynamic Island workout clock + rest countdown.
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
         CODE_SIGN_ENTITLEMENTS: Drift/Drift.entitlements
         DEVELOPMENT_TEAM: ZJ5H5XH82A
     dependencies:
@@ -121,6 +123,8 @@ targets:
     platform: iOS
     sources:
       - path: DriftWidget
+      # Live Activity payload — must be byte-identical in app + extension.
+      - path: Drift/LiveActivity/WorkoutActivityAttributes.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.drift.health.widget

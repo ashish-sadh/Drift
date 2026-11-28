@@ -58,10 +58,18 @@ final class LiveWorkoutMonitor {
     func refresh() {
         guard !isPresented, let session = WorkoutService.loadSession() else {
             minimizedName = nil
+            // No session left (finished / discarded / retired) → the lock
+            // screen clock goes too. While the sheet is up it owns the
+            // activity, so leave it alone then.
+            if !isPresented { DriftPlatform.workoutActivity?.end() }
             return
         }
         minimizedName = session.workoutName
         minimizedTrainedSeconds = Int(session.trainedSeconds())
+        // Minimized: keep the workout on the lock screen, clock frozen at
+        // trained time (matches this pill — away-time doesn't count).
+        DriftPlatform.workoutActivity?.show(
+            .paused(workoutName: session.workoutName, trainedSeconds: session.trainedSeconds()))
     }
 
     /// Ask the workout sheet to reopen. The root switches to the Workout tab;

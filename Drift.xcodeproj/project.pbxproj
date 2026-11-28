@@ -109,8 +109,10 @@
 		6CC3EA5985E6DD8B7FE7D85B /* FriendSharePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E362DE4494FE51C5DE792B4 /* FriendSharePicker.swift */; };
 		6CE488E0E9FC774358598A7D /* SymbolsPassthroughTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6813FF6AD0EDFC5E0701D244 /* SymbolsPassthroughTests.swift */; };
 		6D1F9557E1AE5BF964CC7D09 /* AIBackendCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F4CF97949C6569223B2997F /* AIBackendCoordinator.swift */; };
+		6FF8290E1A03F0689F176A55 /* WorkoutLiveActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 744EF5E94957B5ED3BADBEAA /* WorkoutLiveActivityController.swift */; };
 		70385AB62DB3A7D09C4BB002 /* latency-baseline.json in Resources */ = {isa = PBXBuildFile; fileRef = D692B540EF483EFFC8EB0569 /* latency-baseline.json */; };
 		71248B6DE58F57FE294B28A3 /* DriftCore in Frameworks */ = {isa = PBXBuildFile; productRef = A21AA79CBEBA5F15DFB3CC7A /* DriftCore */; };
+		72DA2FA60811EC34D0253EA7 /* WorkoutLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC96786E181BB849082ADC9 /* WorkoutLiveActivity.swift */; };
 		72FEE7559FEF7AA3B9C919C9 /* PublicProfileSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E9D318164AF76AEF3209D2B /* PublicProfileSheet.swift */; };
 		743683D061EE62198FF1B2C2 /* ExerciseVoiceLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19C12565F5386458D6B1B9A2 /* ExerciseVoiceLogSheet.swift */; };
 		78192B1D7BAC70E4F0C5C077 /* LogMethodCardsRowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54876336F0C254359603DBC4 /* LogMethodCardsRowTests.swift */; };
@@ -140,6 +142,7 @@
 		931FBD142F6A079CA93F44A1 /* PhotoLogSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44967AE98D6E1B3E483C31E6 /* PhotoLogSettingsTests.swift */; };
 		93BB4F4C9A49061E5433BDB0 /* BackupServiceProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73428EA4B69D7713A6140D4 /* BackupServiceProbeTests.swift */; };
 		94F5CD3A73D0EAA80DCEA612 /* ConversationStatePersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C4AF4636637C2EF46CD085 /* ConversationStatePersistenceTests.swift */; };
+		9651570C14CC990D10D49A38 /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6600B041EB375AFCA49D19A /* WorkoutActivityAttributes.swift */; };
 		96A4FE9ADE8FF47326F95FBE /* FoodServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DAC7F3DE02D237C91936A3C /* FoodServiceTests.swift */; };
 		9828F6D5E316631E7B0A8420 /* FoodLogSheetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EACDB02677C363A05FD0592 /* FoodLogSheetTests.swift */; };
 		98FF97CFE71A6BBCFF976259 /* UIFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A5DA3E3543A99260250279 /* UIFlowTests.swift */; };
@@ -151,6 +154,7 @@
 		9EA6ACD1BB8579E641944A41 /* ImmersiveVoiceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 351EB505D48F8340399F5757 /* ImmersiveVoiceView.swift */; };
 		9F09FCD3472B6C02FEC11B48 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 4101CD9171B652C6B8D1BB4E /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A23F5BA813FE884BD69FCE1A /* MealReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 634F5B4DCA4992F7EB6CBA23 /* MealReviewSheet.swift */; };
+		A2B2361F16C50626B7E368A0 /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6600B041EB375AFCA49D19A /* WorkoutActivityAttributes.swift */; };
 		A30F63FA377687747C8CFC2F /* RestorePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64A47C3CBB0D20D0B0F2DCE9 /* RestorePickerView.swift */; };
 		A315B2CC9FE4266838E8F238 /* SupplementsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5F5617DAFEAC893718CDA1F /* SupplementsTabView.swift */; };
 		A349C57E1A1A347C924B9FA1 /* DriftWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0F759FA8F6D800CE5BAD454A /* DriftWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -431,6 +435,7 @@
 		72EC852A2BA5AE382CB74BB2 /* CoachPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachPageView.swift; sourceTree = "<group>"; };
 		733818AD9667283F81C5D1C5 /* DashboardView+Cards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DashboardView+Cards.swift"; sourceTree = "<group>"; };
 		734A43F9D7C58B37BC8B6C07 /* ChatLatencyBenchmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatLatencyBenchmark.swift; sourceTree = "<group>"; };
+		744EF5E94957B5ED3BADBEAA /* WorkoutLiveActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityController.swift; sourceTree = "<group>"; };
 		74D1E8917416095000ED7D48 /* AIChatViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatViewModel.swift; sourceTree = "<group>"; };
 		7AE6A77FE92E8A4DDC4AFDC3 /* BackupServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupServiceTests.swift; sourceTree = "<group>"; };
 		7C1DB27256E400287AFC0488 /* NumericFieldSelectAll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumericFieldSelectAll.swift; sourceTree = "<group>"; };
@@ -469,6 +474,7 @@
 		A4BC95967D2043D701CA63AB /* BodyCompEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyCompEntryView.swift; sourceTree = "<group>"; };
 		A4C5119D7D0835BA845A8AAF /* ListeningCircle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningCircle.swift; sourceTree = "<group>"; };
 		A5A8C0054F1898CB83178C1D /* AddProgressEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddProgressEntryView.swift; sourceTree = "<group>"; };
+		A6600B041EB375AFCA49D19A /* WorkoutActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutActivityAttributes.swift; sourceTree = "<group>"; };
 		A835CA7572E629657044C111 /* PhotoLogServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLogServiceTests.swift; sourceTree = "<group>"; };
 		A8811884DA126749C6F9BDDE /* ExerciseBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseBrowserView.swift; sourceTree = "<group>"; };
 		A9291AC43FCD649801F866A5 /* MealTimelineSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealTimelineSection.swift; sourceTree = "<group>"; };
@@ -541,6 +547,7 @@
 		E96402659F73046846B409D5 /* WeightTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeightTabView.swift; sourceTree = "<group>"; };
 		E9FA0E48A2845CFA85AB7395 /* ChatSuggestionPillsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSuggestionPillsTests.swift; sourceTree = "<group>"; };
 		EA6A530140B729B060F76E94 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		EBC96786E181BB849082ADC9 /* WorkoutLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivity.swift; sourceTree = "<group>"; };
 		EBF19C358E700091486400DD /* PromptOptimizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptOptimizer.swift; sourceTree = "<group>"; };
 		EC7D489024FD036D6FA417EA /* PlantPointsCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlantPointsCardView.swift; sourceTree = "<group>"; };
 		EE2D9672D96D6738FA36D4F2 /* AlgorithmSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlgorithmSettingsView.swift; sourceTree = "<group>"; };
@@ -972,6 +979,7 @@
 				FF0DB0809C7110E3644208F2 /* Drift.entitlements */,
 				DC6712FB46945A6FE1AAB0E0 /* DriftApp.swift */,
 				0207D73F0C177B95B548B321 /* Info.plist */,
+				E67549CB4CED184D2FA229D9 /* LiveActivity */,
 				D758CFE75CAB274413E181F9 /* Models */,
 				D719A19F032AC96C3ADB1AD3 /* Resources */,
 				E9AB1B657564FD836D16BAB5 /* Services */,
@@ -988,6 +996,15 @@
 				ABDB900BABC9B592330F2629 /* DriftCore */,
 			);
 			name = Packages;
+			sourceTree = "<group>";
+		};
+		E67549CB4CED184D2FA229D9 /* LiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				A6600B041EB375AFCA49D19A /* WorkoutActivityAttributes.swift */,
+				744EF5E94957B5ED3BADBEAA /* WorkoutLiveActivityController.swift */,
+			);
+			path = LiveActivity;
 			sourceTree = "<group>";
 		};
 		E9AB1B657564FD836D16BAB5 /* Services */ = {
@@ -1040,6 +1057,7 @@
 				B3DFA8260F20D786980837BE /* DriftWidget.entitlements */,
 				145534F72860C9C345156102 /* DriftWidget.swift */,
 				D40A67C320513F5DD21FE3EB /* Info.plist */,
+				EBC96786E181BB849082ADC9 /* WorkoutLiveActivity.swift */,
 			);
 			path = DriftWidget;
 			sourceTree = "<group>";
@@ -1398,8 +1416,10 @@
 				0884D534B3ADDE47643801F8 /* WeightTabView.swift in Sources */,
 				6A4AC25199199579681FCAD4 /* WeightViewModel.swift in Sources */,
 				3A1B5CCC6960BB3FE2AD5B2C /* WidgetDataProvider.swift in Sources */,
+				A2B2361F16C50626B7E368A0 /* WorkoutActivityAttributes.swift in Sources */,
 				E3CB0A9B3B0ECCDBD1210A36 /* WorkoutConsistencyCard.swift in Sources */,
 				D2EB03D215BCA0042D0112C5 /* WorkoutDetailView.swift in Sources */,
+				6FF8290E1A03F0689F176A55 /* WorkoutLiveActivityController.swift in Sources */,
 				D914BA268092705456B0195F /* WorkoutScanReviewView.swift in Sources */,
 				3BCFEED81A3126B3C9A734A0 /* WorkoutScanSheet.swift in Sources */,
 				14A5FC3FED199FE6F2BF410E /* WorkoutView.swift in Sources */,
@@ -1411,6 +1431,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				0BECBF8EA607FB3FE10DC3FE /* DriftWidget.swift in Sources */,
+				9651570C14CC990D10D49A38 /* WorkoutActivityAttributes.swift in Sources */,
+				72DA2FA60811EC34D0253EA7 /* WorkoutLiveActivity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1668,6 +1690,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Drift/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Drift;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1802,6 +1825,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Drift/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Drift;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
