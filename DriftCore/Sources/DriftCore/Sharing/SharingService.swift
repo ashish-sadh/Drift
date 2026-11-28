@@ -48,6 +48,42 @@ public final class SharingService {
         try await claimUsername(username, displayName: displayName)
     }
 
+    /// Put an existing account back on this device from a restore code (a live
+    /// refresh token for that account, issued by the operator from the server).
+    /// The anonymous account has no password, so when a device loses its
+    /// session this is the only door back to the user's friends, coaches and
+    /// chat — re-claiming the @username would mint a NEW, empty account.
+    /// Refuses to overwrite a session that already owns a @username (that
+    /// would orphan it); an unclaimed throwaway session is fine to replace.
+    /// Returns the restored @username.
+    @discardableResult
+    public func restoreAccount(code: String) async throws -> String? {
+        let token = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { throw SharingError.http(400, "Enter your restore code.") }
+        if currentSession?.username != nil {
+            throw SharingError.http(409, "This device is already signed in as @\(currentUsername ?? "").")
+        }
+        let obj: [String: Any]
+        do {
+            obj = try await client.authPost("token?grant_type=refresh_token",
+                                            body: ["refresh_token": token])
+        } catch let e as SharingError where Self.isDeadRefreshError(e) {
+            throw SharingError.http(400, "That restore code didn't work — it may have been used already.")
+        }
+        var session = try Self.parseSession(obj, previousUsername: nil)
+        // Persist FIRST: the code was single-use and is now rotated into
+        // `session.refreshToken`. Losing it here would burn the restore.
+        SharingSessionStore.save(session, db: db)
+        let mine: [SharedProfile] = (try? await client.restGet(
+            "profiles?id=eq.\(session.userID)&select=id,username",
+            token: session.accessToken)) ?? []
+        if let handle = mine.first?.username {
+            session.username = handle
+            SharingSessionStore.save(session, db: db)
+        }
+        return session.username
+    }
+
     /// Sign out / switch identity. Because an anonymous account can't be signed
     /// back into, this frees the @username by deleting the profile server-side
     /// (best-effort) before clearing the local session — so the SAME username
@@ -1121,9 +1157,15 @@ public final class SharingService {
                 SharingSessionStore.save(refreshed, db: db)
                 return refreshed.accessToken
             } catch let e as SharingError {
-                // A network blip must NOT nuke the session; only an auth
-                // rejection (dead/rotated refresh token, deleted user) does.
-                if case .network = e { throw e }
+                // Only an explicit auth rejection of the refresh token
+                // (dead/rotated token, deleted user) may clear the session.
+                // Anything else — offline, 5xx, 429, a paused project's 540, a
+                // body that didn't decode — is the SERVER's problem and keeps
+                // the session for the next try. The anonymous account cannot
+                // be signed back into: a wrong clear orphans the user's
+                // friends, coaches and chat for good (Sep 2026 incident:
+                // nearly every user was silently logged out at once).
+                guard Self.isDeadRefreshError(e) else { throw e }
                 SharingSessionStore.clear(db: db)
                 throw SharingError.notSignedIn
             }
@@ -1131,6 +1173,20 @@ public final class SharingService {
         refreshInFlight = task
         defer { refreshInFlight = nil }
         return try await task.value
+    }
+
+    /// True when a refresh-token exchange failed because the token itself is
+    /// dead — the ONLY case where clearing the local session is right. GoTrue
+    /// answers a revoked / not-found / reused refresh token with 400
+    /// (`invalid_grant`) and a deleted user with 401/403. 408/429 are
+    /// 4xx but transient; everything 5xx (incl. Supabase's 540 "project
+    /// paused"), network and decoding failures are transient too.
+    nonisolated static func isDeadRefreshError(_ e: SharingError) -> Bool {
+        switch e {
+        case .forbidden: return true
+        case .http(let code, _): return code == 400
+        default: return false
+        }
     }
 
     /// True if the stored session is still usable. Refreshes if expiring, and —
@@ -1163,9 +1219,11 @@ public final class SharingService {
             }
             return true
         } catch let e as SharingError {
-            if case .network = e { return true }   // offline — keep the session
-            SharingSessionStore.clear(db: db)
-            return false
+            // `validToken` already cleared the session on a genuine auth
+            // rejection and surfaced `.notSignedIn`. Every other failure is
+            // transient — keep the session (see `isDeadRefreshError`).
+            if case .notSignedIn = e { return false }
+            return true
         } catch {
             return false
         }
@@ -1175,8 +1233,11 @@ public final class SharingService {
     /// the auth response, so carry it forward from the prior session.
     static func parseSession(_ obj: [String: Any], previousUsername: String?) throws -> SharingSession {
         guard let accessToken = obj["access_token"] as? String else {
+            // Only reached on a 2xx body (SyncClient throws on non-2xx), so a
+            // missing token is a malformed reply, not an auth rejection —
+            // `.decoding` keeps `isDeadRefreshError` from clearing on it.
             let msg = (obj["error_description"] as? String) ?? (obj["msg"] as? String) ?? "no access_token"
-            throw SharingError.http(400, msg)
+            throw SharingError.decoding(msg)
         }
         let user = obj["user"] as? [String: Any]
         guard let userID = user?["id"] as? String else {

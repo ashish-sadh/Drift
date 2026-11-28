@@ -300,6 +300,87 @@ struct SharingServiceTests {
         #expect(!SharingSessionStore.isSignedIn(db: db))
     }
 
+    /// Sep 2026 incident: nearly every user was silently logged out at once.
+    /// A refresh that fails for a SERVER reason (5xx, a paused project's 540,
+    /// 429, garbage body) must keep the session — the anonymous account can't
+    /// be signed back into, so clearing it orphans the user's whole graph.
+    @Test(arguments: [500, 503, 540, 429, 408])
+    func transientRefreshFailureKeepsSession(status: Int) async throws {
+        let mock = MockHTTP()
+        mock.queue = [(status, ["msg": "upstream down"] as [String: Any])]
+        let (svc, db) = try makeService(mock)
+        SharingSessionStore.save(
+            .init(userID: "u1", username: "ashish", accessToken: "OLD",
+                  refreshToken: "RT", expiresAt: Date().addingTimeInterval(-10)), db: db)
+
+        await #expect(throws: (any Error).self) { _ = try await svc.searchUsers("x") }
+        #expect(SharingSessionStore.load(db: db)?.refreshToken == "RT")
+    }
+
+    @Test func transientRefreshFailureKeepsSessionThroughValidate() async throws {
+        let mock = MockHTTP()
+        mock.queue = [(503, ["msg": "paused"] as [String: Any])]
+        let (svc, db) = try makeService(mock)
+        SharingSessionStore.save(
+            .init(userID: "u1", username: "ashish", accessToken: "OLD",
+                  refreshToken: "RT", expiresAt: Date().addingTimeInterval(-10)), db: db)
+
+        #expect(await svc.validateSession())
+        #expect(SharingSessionStore.isSignedIn(db: db))
+    }
+
+    @Test func invalidGrantRefreshClearsSession() async throws {
+        let mock = MockHTTP()
+        mock.queue = [(400, ["msg": "Invalid Refresh Token: Refresh Token Not Found"] as [String: Any])]
+        let (svc, db) = try makeService(mock)
+        SharingSessionStore.save(
+            .init(userID: "gone", username: "ghost", accessToken: "OLD",
+                  refreshToken: "DEAD", expiresAt: Date().addingTimeInterval(-10)), db: db)
+
+        #expect(await svc.validateSession() == false)
+        #expect(!SharingSessionStore.isSignedIn(db: db))
+    }
+
+    @Test func restoreAccountAdoptsTheOldIdentityAndHandle() async throws {
+        let mock = MockHTTP()
+        mock.queue = [
+            (200, ["access_token": "AT-R", "refresh_token": "RT-R", "expires_in": 3600,
+                   "user": ["id": "old-uid"]] as [String: Any]),
+            (200, [["id": "old-uid", "username": "ashish"]] as [[String: Any]]),
+        ]
+        let (svc, db) = try makeService(mock)
+        // A throwaway unclaimed session from the username picker — replaceable.
+        SharingSessionStore.save(.init(userID: "new-uid", username: nil, accessToken: "A",
+                                       refreshToken: "R", expiresAt: nil), db: db)
+
+        let handle = try await svc.restoreAccount(code: "  abc123def456 \n")
+        #expect(handle == "ashish")
+        let s = SharingSessionStore.load(db: db)
+        #expect(s?.userID == "old-uid")
+        #expect(s?.username == "ashish")
+        #expect(s?.refreshToken == "RT-R")
+    }
+
+    @Test func restoreAccountRefusesToOrphanAClaimedSession() async throws {
+        let mock = MockHTTP()
+        let (svc, db) = try makeService(mock)
+        SharingSessionStore.save(.init(userID: "u", username: "neha", accessToken: "A",
+                                       refreshToken: "R", expiresAt: nil), db: db)
+        await #expect(throws: (any Error).self) { try await svc.restoreAccount(code: "abc") }
+        #expect(SharingSessionStore.load(db: db)?.username == "neha")
+        #expect(mock.requests.isEmpty)
+    }
+
+    @Test func restoreAccountWithDeadCodeKeepsTheCurrentSession() async throws {
+        let mock = MockHTTP()
+        mock.queue = [(400, ["msg": "Invalid Refresh Token"] as [String: Any])]
+        let (svc, db) = try makeService(mock)
+        SharingSessionStore.save(.init(userID: "new-uid", username: nil, accessToken: "A",
+                                       refreshToken: "R", expiresAt: nil), db: db)
+        await #expect(throws: (any Error).self) { try await svc.restoreAccount(code: "dead") }
+        #expect(SharingSessionStore.load(db: db)?.userID == "new-uid")
+    }
+
     @Test func validateSessionFalseWhenProfileWiped() async throws {
         let mock = MockHTTP()
         mock.queue = [(200, [[String: Any]]())]   // profiles?id=eq.me -> [] (account wiped)

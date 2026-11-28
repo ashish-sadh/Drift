@@ -98,6 +98,7 @@ struct SharingView: View {
                     ProgressView().padding(.top, 60)
                 case .needsUsername:
                     usernameCard
+                    RestoreAccountCard(svc: svc) { await afterSignIn() }
                 case .ready:
                     hub
                 }
@@ -1292,4 +1293,91 @@ enum WeightFormat {
         return String(format: "%.0f lb", lbs)
     }
 
+}
+
+/// "Already had an account?" — the way back into an existing @username after
+/// this device lost its session. The account is anonymous (no email, no
+/// password), so re-claiming the handle can't work: it belongs to the OLD
+/// account, which still holds the user's friends, coaches and chat. A restore
+/// code (issued by the operator from the server) re-attaches that account.
+/// Its own struct so its TextField isn't the second field in the picker's
+/// scope (SkipUI binds only the first). Not `private` — Fuse can't bridge it.
+struct RestoreAccountCard: View {
+    let svc: SharingService
+    let onRestored: () async -> Void
+    @State var expanded = false
+    @State var code = ""
+    @State var busy = false
+    @State var message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                expanded.toggle()
+                DriftPlatform.uiRefreshKick?()
+            } label: {
+                HStack {
+                    Text("Already had a username on Drift?")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sharing-restore-toggle")
+
+            if expanded {
+                Text("Your friends, coaches and messages are still saved to your old account. Enter the restore code you were given to get it back on this phone.")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                TextField("restore code", text: $code)
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("sharing-restore-code")
+                Button {
+                    Task { await restore() }
+                } label: {
+                    HStack {
+                        Spacer()
+                        if busy { ProgressView() } else {
+                            Text("Restore account").font(.subheadline.weight(.semibold))
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 10)
+                    .foregroundStyle(Theme.textPrimary)
+                    .background(Theme.pillBackground,
+                                in: RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(busy || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("sharing-restore-submit")
+                if let message {
+                    Text(message).font(.caption).foregroundStyle(Theme.surplus)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    func restore() async {
+        busy = true
+        message = nil
+        defer { busy = false; DriftPlatform.uiRefreshKick?() }
+        do {
+            let handle = try await svc.restoreAccount(code: code)
+            if handle == nil {
+                message = "Restored, but that account never picked a username — pick one above."
+            }
+            await onRestored()
+        } catch let e as SharingError {
+            message = SharingView.message(for: e)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
 }
