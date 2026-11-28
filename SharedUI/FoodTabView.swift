@@ -47,10 +47,10 @@ struct FoodTabView: View {
     // the present and recovering on the second.
     @State var suggestionFoodToLog: Food? = nil
 
-    /// Photo Log entry point only appears once the user has stored a
-    /// cloud-vision key for the selected provider (saving a key is the opt-in).
+    /// Photo Log entry point appears when either a BYOK key is stored or
+    /// Drift's built-in cloud is configured.
     private var photoLogAvailable: Bool {
-        CloudVisionKey.has(provider: Preferences.photoLogProvider)
+        PhotoLogTool.isAvailable
     }
     #endif
 

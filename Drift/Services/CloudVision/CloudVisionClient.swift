@@ -649,3 +649,36 @@ struct GeminiVisionClient: CloudVisionClient {
         return parsed
     }
 }
+
+// MARK: - Drift cloud (Nebius) implementation
+
+/// Drift's own cloud vision model (Nebius, the same one the Coach and the
+/// workout scanner use). This is the zero-setup path: a user who never added
+/// a BYOK key still gets Photo Log when the app ships with the coach cloud
+/// configured — matching Android's Snap flow, which has always used it.
+/// `prompt` is forwarded as a user note so the per-item correction prompt
+/// still steers the model; the default whole-plate prompt adds nothing the
+/// Nebius system prompt doesn't already say, so it's dropped.
+struct NebiusVisionClient: CloudVisionClient {
+    func analyze(image: Data, prompt: String) async throws -> PhotoLogResponse {
+        let note = prompt == PhotoLogTool.defaultPrompt ? nil : prompt
+        if let response = await NebiusMealPhotoLogger.parse(
+            imageData: image, visionModelID: AppConfig.coachVisionModelID, userNote: note) {
+            return response
+        }
+        let lastError = await LocalAIService.shared.lastRemoteError
+        throw Self.map(lastError)
+    }
+
+    /// nil = a reply arrived but didn't decode; otherwise map the transport
+    /// category onto the shared Photo Log error copy.
+    static func map(_ error: RemoteBackendError?) -> CloudVisionError {
+        switch error {
+        case .none, .malformed: return .malformedPayload
+        // Not `.unauthorized` — that copy tells the user to re-add THEIR key.
+        case .auth: return .providerError(status: 401, message: "Drift's AI cloud couldn't authenticate.")
+        case .rateLimited, .quotaExceeded: return .rateLimited
+        case .transient: return .offline
+        }
+    }
+}

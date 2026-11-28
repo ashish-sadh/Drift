@@ -34,6 +34,7 @@ private func resetState() {
     }
     CloudVisionKey.dropCache()
     ToolRegistry.shared.unregister(name: PhotoLogTool.toolName)
+    PhotoLogTool.driftCloudConfigured = { false }
 }
 
 private func makeImage() -> UIImage {
@@ -54,6 +55,21 @@ private func makeImage() -> UIImage {
     #expect(PhotoLogTool.isAvailable == false)
     PhotoLogTool.syncRegistration()
     #expect(ToolRegistry.shared.tool(named: PhotoLogTool.toolName) == nil)
+
+    resetState()
+}
+
+/// iPhone Photo Log used to demand a BYOK key even though Drift ships its own
+/// Nebius vision model (Android's Snap used it all along). No key + Drift
+/// cloud configured must still turn Photo Log on.
+@Test @MainActor func photoLogAvailableWithoutKeyWhenDriftCloudConfigured() {
+    resetState()
+    PhotoLogTool.driftCloudConfigured = { true }
+
+    #expect(PhotoLogTool.hasBYOKKey == false)
+    #expect(PhotoLogTool.isAvailable == true)
+    PhotoLogTool.syncRegistration()
+    #expect(ToolRegistry.shared.tool(named: PhotoLogTool.toolName) != nil)
 
     resetState()
 }

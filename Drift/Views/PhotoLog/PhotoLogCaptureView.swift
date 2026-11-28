@@ -26,6 +26,10 @@ struct PhotoLogCaptureView: View {
         CloudVisionProvider.allCases.contains { CloudVisionKey.has(provider: $0) }
     }
 
+    /// No BYOK key, but Drift's built-in cloud can read the photo — the
+    /// zero-setup path. The banner still names where the photo goes.
+    private var usesDriftCloud: Bool { !hasKey && PhotoLogTool.driftCloudConfigured() }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
@@ -113,12 +117,16 @@ struct PhotoLogCaptureView: View {
     @ViewBuilder
     private var infoBanner: some View {
         Button {
-            if !hasKey { showingSettings = true }
+            if !hasKey && !usesDriftCloud { showingSettings = true }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "cloud").foregroundStyle(Theme.textTertiary)
                 if hasKey {
                     Text("Photo sent to \(Preferences.photoLogProvider.displayName) · \(Preferences.photoLogProvider.pricingLine). Your key, your data.")
+                        .font(.caption2).foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.leading)
+                } else if usesDriftCloud {
+                    Text("Photo sent to Drift's AI cloud to identify your food. Prefer your own AI key? Settings → Photo Log.")
                         .font(.caption2).foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.leading)
                 } else {
@@ -137,7 +145,7 @@ struct PhotoLogCaptureView: View {
             .background(Theme.pillBackground, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
         }
         .buttonStyle(.plain)
-        .disabled(hasKey)
+        .disabled(hasKey || usesDriftCloud)
         .accessibilityIdentifier("photo-log-privacy-banner")
     }
 

@@ -261,6 +261,11 @@ enum PhotoLogFlowService {
 
     private static func makeService() async throws -> PhotoLogService {
         let provider = Preferences.photoLogProvider
+        // The user's own key wins when set; otherwise Drift's built-in cloud.
+        guard PhotoLogTool.hasBYOKKey else {
+            guard PhotoLogTool.driftCloudConfigured() else { throw CloudVisionKey.StorageError.notFound }
+            return PhotoLogService(client: NebiusVisionClient())
+        }
         guard let key = try await CloudVisionKey.get(for: provider) else {
             throw CloudVisionKey.StorageError.notFound
         }

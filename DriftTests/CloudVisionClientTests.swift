@@ -522,3 +522,18 @@ private func stubbedSession() -> URLSession {
     #expect(inline?["mime_type"] as? String == "image/jpeg")
     #expect(inline?["data"] as? String == Data([0x01, 0x02, 0x03]).base64EncodedString())
 }
+
+
+// MARK: - NebiusVisionClient error mapping
+
+/// The Drift-cloud path must never surface "Your API key was rejected" — the
+/// user has no key to re-add. Transport failures read as connectivity; a reply
+/// that didn't decode reads as unreadable.
+@Test func nebiusVisionErrorMapping() {
+    #expect(NebiusVisionClient.map(nil) == .malformedPayload)
+    #expect(NebiusVisionClient.map(.malformed) == .malformedPayload)
+    #expect(NebiusVisionClient.map(.transient(503)) == .offline)
+    #expect(NebiusVisionClient.map(.rateLimited) == .rateLimited)
+    #expect(NebiusVisionClient.map(.quotaExceeded) == .rateLimited)
+    #expect(NebiusVisionClient.map(.auth) != .unauthorized)
+}

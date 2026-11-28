@@ -18,12 +18,23 @@ enum PhotoLogTool {
     nonisolated static let defaultPrompt = "Identify each food item in this meal photo. Return grams, calories, and macros per item."
 
     /// True when the user has stored an API key for the currently-selected
-    /// provider — saving a key is what turns Photo Log on (there's no separate
-    /// enable toggle). `CloudVisionKey.has` is a metadata-only Keychain query —
+    /// provider. `CloudVisionKey.has` is a metadata-only Keychain query —
     /// no biometrics prompt.
-    static var isAvailable: Bool {
+    nonisolated static var hasBYOKKey: Bool {
         CloudVisionKey.has(provider: Preferences.photoLogProvider)
     }
+
+    /// Photo Log works with EITHER the user's own key (preferred when set) OR
+    /// Drift's built-in cloud (Nebius, same model the Coach + workout scanner
+    /// use). Before this, iPhone demanded a BYOK key even though the Nebius
+    /// vision model was already shipped — Android's Snap flow used it all along.
+    static var isAvailable: Bool {
+        hasBYOKKey || driftCloudConfigured()
+    }
+
+    /// Seam over `CoachCloud.isConfigured` — the shipped binary embeds the team
+    /// key, so tests flip this to exercise the no-key/no-cloud branch.
+    static var driftCloudConfigured: () -> Bool = { CoachCloud.isConfigured }
 
     /// Conditionally add the tool schema to `ToolRegistry`. Called from
     /// `ToolRegistration.registerAll`; also safe to call from tests.
@@ -129,7 +140,12 @@ enum PhotoLogTool {
         let preferred = Preferences.photoLogProvider
         let ordered = [preferred] + CloudVisionProvider.allCases.filter { $0 != preferred }
         let available = ordered.filter { CloudVisionKey.has(provider: $0) }
-        guard !available.isEmpty else { throw CloudVisionKey.StorageError.notFound }
+        guard !available.isEmpty else {
+            guard driftCloudConfigured() else { throw CloudVisionKey.StorageError.notFound }
+            // No BYOK key anywhere → Drift's own cloud. Empty chain fallback
+            // object keeps the return shape; lastProvider stays nil.
+            return (PhotoLogService(client: NebiusVisionClient()), FallbackVisionClient(chain: []))
+        }
 
         let chain = available.map { provider in
             FallbackVisionClient.Slot(provider: provider) {
