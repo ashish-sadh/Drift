@@ -44,6 +44,20 @@ extension AIActionExecutor {
         let singular = query.hasSuffix("s") && query.count > 3 ? String(query.dropLast()) : query
         let searchQueries = singular != query ? [singular, query] : [query]
 
+        // The plain food beats any dish that merely STARTS with it: "almonds"
+        // must find "Almonds" (164 cal) before the singular pass prefix-matches
+        // "Almond Butter", and "roti" must find "Roti / Chapati" (120 cal), not
+        // the higher-ranked "Roti Canai" (300 cal). A row counts as the plain
+        // food when its name, minus any " / alias", "(note)" or ", variant"
+        // tail, equals one of the query forms.
+        let queryForms = Set(searchQueries.map { $0.lowercased() })
+        for searchQuery in searchQueries {
+            guard let results = try? AppDatabase.shared.searchFoodsRanked(query: searchQuery) else { continue }
+            if let plain = results.prefix(15).first(where: { queryForms.contains(Self.baseFoodName($0.name)) }) {
+                return FoodMatch(food: plain, servings: resolveServings(for: plain))
+            }
+        }
+
         for searchQuery in searchQueries {
             if let results = try? AppDatabase.shared.searchFoodsRanked(query: searchQuery),
                !results.isEmpty {
@@ -92,6 +106,16 @@ extension AIActionExecutor {
             return FoodMatch(food: best, servings: resolveServings(for: best))
         }
         return nil
+    }
+
+    /// "Roti / Chapati" → "roti", "Almonds, Raw" → "almonds", "Roti (Chapati)"
+    /// → "roti": the name a user would type for the plain food.
+    static func baseFoodName(_ name: String) -> String {
+        var base = name.lowercased()
+        for separator in [" /", " (", ","] {
+            if let range = base.range(of: separator) { base = String(base[..<range.lowerBound]) }
+        }
+        return base.trimmingCharacters(in: .whitespaces)
     }
 
     /// Try to find food with AI normalization: "PBJ" → "peanut butter sandwich" → local search.

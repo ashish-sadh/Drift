@@ -300,6 +300,32 @@ final class FoodSearchGoldSetTests: XCTestCase {
         XCTAssertGreaterThan(match.food.proteinG, 0)
     }
 
+    /// Deep coach run 2026-11-27: "2 rotis" logged Roti Canai (600 cal) and
+    /// "10 almonds" logged Almond Butter (1,960 cal). The plain food must win
+    /// over a dish that merely starts with the same word.
+    func testFindFoodPrefersPlainFoodOverPrefixDish() {
+        let cases: [(query: String, mustNotContain: String, maxCalPerServing: Double)] = [
+            ("rotis", "canai", 160), ("roti", "canai", 160),
+            ("almonds", "butter", 200), ("almond", "butter", 200),
+        ]
+        for c in cases {
+            guard let match = AIActionExecutor.findFood(query: c.query, servings: nil) else {
+                XCTFail("findFood must resolve '\(c.query)'"); continue
+            }
+            XCTAssertFalse(match.food.name.lowercased().contains(c.mustNotContain),
+                           "'\(c.query)' resolved to \(match.food.name)")
+            XCTAssertLessThanOrEqual(match.food.calories, c.maxCalPerServing,
+                                     "'\(c.query)' → \(match.food.name) \(match.food.calories) cal")
+        }
+    }
+
+    func testBaseFoodNameStripsAliasNoteAndVariant() {
+        XCTAssertEqual(AIActionExecutor.baseFoodName("Roti / Chapati"), "roti")
+        XCTAssertEqual(AIActionExecutor.baseFoodName("Roti (Chapati)"), "roti")
+        XCTAssertEqual(AIActionExecutor.baseFoodName("Almonds, Raw"), "almonds")
+        XCTAssertEqual(AIActionExecutor.baseFoodName("Roti Canai"), "roti canai")
+    }
+
     // MARK: - New Foods Sprint #215 (30 items)
 
     /// Returns count of queries where keyword appears in top-5 search results.
