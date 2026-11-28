@@ -521,6 +521,21 @@ struct RemoteLLMBackendTests {
         #expect(body?["tools"] == nil)
     }
 
+    /// Kimi-K3 reasons by default; without this an 80-token budget returns ""
+    /// (all tokens spent thinking). OpenAI rejects the param on non-reasoning
+    /// models, so it must stay Nebius-only.
+    @Test func nebiusRequestDisablesReasoningOpenAIDoesNot() async {
+        let nebiusBox = RequestBox()
+        let nebius = RemoteLLMBackend(provider: .nebius, modelID: "m", apiKey: "k", session: CapturingSession(box: nebiusBox))
+        _ = await nebius.respond(to: "hi", systemPrompt: "sys")
+        #expect(decodeBody(nebiusBox.request)?["reasoning_effort"] as? String == "none")
+
+        let openAIBox = RequestBox()
+        let openAI = RemoteLLMBackend(provider: .openai, modelID: "gpt-4o", apiKey: "k", session: CapturingSession(box: openAIBox))
+        _ = await openAI.respond(to: "hi", systemPrompt: "sys")
+        #expect(decodeBody(openAIBox.request)?["reasoning_effort"] == nil)
+    }
+
     private func decodeBody(_ request: URLRequest?) -> [String: Any]? {
         guard let data = request?.httpBody else { return nil }
         return try? JSONSerialization.jsonObject(with: data) as? [String: Any]

@@ -505,6 +505,10 @@ public final class RemoteLLMBackend: AIBackend, @unchecked Sendable {
         // Structured-extraction turns (workout scan) pin temperature 0 for
         // deterministic reads; chat turns leave it unset (provider default).
         if let temperature { body["temperature"] = temperature }
+        // Nebius's coach model (Kimi-K3) reasons by default, and hidden
+        // reasoning tokens eat `max_tokens` before any answer — an 80-token
+        // budget came back empty. Every Drift call wants a direct answer.
+        if provider == .nebius { body["reasoning_effort"] = "none" }
         // Native function-calling: splice the tools schema array (passed as a
         // Sendable JSON string) so the model returns structured tool_calls.
         if let toolsJSON,

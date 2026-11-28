@@ -192,7 +192,7 @@ swift run DriftChatSim --script turns.json --json     # scriptable / gold-set JS
 See `DriftCore/Sources/DriftChatSim/README.md` for the full interface.
 
 ### Models & backend
-- **Cloud coach:** Nebius (Qwen3-235B), key in `~/drift-state/nebius-key.txt`
+- **Cloud coach:** Nebius (Kimi-K3, text + vision; `reasoning_effort: none`), key in `~/drift-state/nebius-key.txt`
   (sealed in `Drift/Config/AppConfig.swift`; low-stakes spending cap, rotate
   periodically). This is what ships as "Drift Coach".
 - **On-device:** llama.cpp via `LlamaCppBackend`, Gemma 4 / SmolLM gguf in

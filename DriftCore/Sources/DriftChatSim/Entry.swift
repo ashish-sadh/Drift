@@ -133,7 +133,7 @@ struct Main {
 
         func nebius() -> String? {
             guard let key = env["NEBIUS_API_KEY"], !key.isEmpty else { return nil }
-            let model = env["NEBIUS_MODEL_ID"] ?? "Qwen/Qwen3-235B-A22B-Instruct-2507"
+            let model = env["NEBIUS_MODEL_ID"] ?? "moonshotai/Kimi-K3"
             LocalAIService.shared.useRemoteBackend(provider: .nebius, modelID: model, apiKey: key)
             return "remote(.nebius, \(model))"
         }

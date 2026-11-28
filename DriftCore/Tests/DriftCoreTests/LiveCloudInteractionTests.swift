@@ -94,6 +94,23 @@ final class LiveCloudInteractionTests: XCTestCase {
                       "results should mention calories: \(out.prefix(300))")
     }
 
+    /// Optional real meal photo (DRIFT_LIVE_MEAL_IMAGE=/path/to.jpg) — the
+    /// Photo Log path. Nebius retired its vision model without notice
+    /// (2026-11); this is the command that proves the swap reads food.
+    @MainActor
+    func testMealPhotoLogLive() async throws {
+        try requireLiveGate()
+        guard let path = ProcessInfo.processInfo.environment["DRIFT_LIVE_MEAL_IMAGE"],
+              let data = FileManager.default.contents(atPath: path) else {
+            throw XCTSkip("DRIFT_LIVE_MEAL_IMAGE unset — meal photo pass skipped")
+        }
+        let result = await NebiusMealPhotoLogger.parse(
+            imageData: data, visionModelID: AppConfig.coachVisionModelID)
+        XCTAssertNotNil(result, "photo log failed — err=\(String(describing: LocalAIService.shared.lastRemoteError))")
+        XCTAssertFalse(result?.items.isEmpty ?? true, "a plate of food must yield items")
+        print("[live-meal] \(result?.items.map { "\($0.name) \(Int($0.grams))g \(Int($0.calories))cal" } ?? [])")
+    }
+
     /// Optional real photo scan (DRIFT_LIVE_SCAN_IMAGE=/path/to.jpg).
     @MainActor
     func testWorkoutPhotoScanLive() async throws {

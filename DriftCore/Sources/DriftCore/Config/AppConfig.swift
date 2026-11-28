@@ -31,15 +31,17 @@ import Crypto
 /// SHA-256 used here, so there is one code path.
 public enum AppConfig {
 
-    /// Nebius model powering the coach. Qwen3-235B-Instruct — fast (~1s),
-    /// concise, grounded, good tool-calling. Deliberately an *instruct* model,
-    /// not a reasoning model (Kimi K2.6/R1 burn the token budget thinking and
-    /// never finish a short spoken reply).
-    static let coachModelID = "Qwen/Qwen3-235B-A22B-Instruct-2507"
+    /// Nebius model powering the coach. Kimi-K3 — ~1–2s, handles edits
+    /// ("make that 3 rotis") and grounded coaching answers. It reasons by
+    /// default; `RemoteLLMBackend` sends `reasoning_effort: none` so hidden
+    /// thinking never eats the token budget. Nebius retires models without
+    /// notice (Qwen3-235B + Qwen2.5-VL vanished by 2026-11) — re-probe
+    /// `/v1/models` with the team key when the coach goes quiet.
+    static let coachModelID = "moonshotai/Kimi-K3"
 
-    /// Vision model for image turns — the text coach model can't see images
-    /// (400s). Verified to accept image_url on Nebius. #coach-agent-loop
-    public static let coachVisionModelID = "Qwen/Qwen2.5-VL-72B-Instruct"
+    /// Vision model for image turns (meal photos, workout scans). Kimi-K3 is
+    /// multimodal and read an Indian thali in ~2s (katori-level portions).
+    public static let coachVisionModelID = "moonshotai/Kimi-K3"
 
     /// The Nebius provider the coach installs. Base URL is encoded in
     /// `RemoteLLMBackend.Provider.nebius`.
