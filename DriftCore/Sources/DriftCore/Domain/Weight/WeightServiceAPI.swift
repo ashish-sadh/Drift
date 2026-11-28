@@ -92,9 +92,23 @@ public enum WeightServiceAPI {
         )
     }
 
+    nonisolated static func staleTrendMessage(last: WeightEntry, unit: WeightUnit) -> String {
+        "Last weigh-in: \(String(format: "%.1f", unit.convert(fromKg: last.weightKg)))\(unit.displayName) on \(last.date). "
+            + "No recent weigh-ins, so there's no current trend — log today's weight to restart it."
+    }
+
     /// Natural language description of weight trend.
     public static func describeTrend() -> String {
-        guard let trend = getTrend() else { return "No weight data yet." }
+        // A cold cache reads as stale even with fresh weigh-ins — refresh once
+        // before concluding there's no trend.
+        if WeightTrendService.shared.isStale { WeightTrendService.shared.refresh() }
+        guard let trend = getTrend() else {
+            // The trend goes stale after 60 days without a weigh-in, but the
+            // weigh-ins still exist — a user back from a break was told "No
+            // weight data yet" (deep coach run 2026-11-27). Say what we have.
+            guard let last = try? AppDatabase.shared.fetchLatestWeight() else { return "No weight data yet." }
+            return staleTrendMessage(last: last, unit: Preferences.weightUnit)
+        }
         var lines: [String] = []
         lines.append("Current: \(String(format: "%.1f", trend.currentWeight))\(trend.unit)")
         lines.append("Rate: \(String(format: "%+.1f", trend.weeklyRate))\(trend.unit)/week (\(trend.direction))")

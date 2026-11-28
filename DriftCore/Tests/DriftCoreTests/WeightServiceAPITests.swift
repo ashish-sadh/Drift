@@ -161,7 +161,8 @@ import Testing
     let desc = WeightServiceAPI.describeTrend()
     let isDefault = desc == "No weight data yet."
     let hasCurrentWeight = desc.contains("Current:")
-    #expect(isDefault || hasCurrentWeight, "describeTrend should return default or formatted data")
+    let hasStaleLastWeighIn = desc.hasPrefix("Last weigh-in:")
+    #expect(isDefault || hasCurrentWeight || hasStaleLastWeighIn, "describeTrend should return default, formatted, or last-weigh-in data")
 }
 
 // MARK: - fetchBodyComposition

@@ -18,7 +18,10 @@ final class WeightChartWindowTests: XCTestCase {
         XCTAssertEqual(w.seconds, 90 * 86_400, accuracy: 1)
         // The 4% trailing pad puts the last point inside, not on, the edge.
         XCTAssertGreaterThan(w.end, end)
-        XCTAssertLessThanOrEqual(w.start, start)
+        // A fixed-width window shifted right by the pad starts one pad past the
+        // first point — "start <= first" contradicted the two asserts above
+        // and failed since the file landed (af81ca26).
+        XCTAssertEqual(w.start.timeIntervalSince(start), w.seconds * WeightChartWindow.trailingPadFraction, accuracy: 1)
     }
 
     func testWindowAlwaysContainsTheLastPointEvenWhenItIsOld() {

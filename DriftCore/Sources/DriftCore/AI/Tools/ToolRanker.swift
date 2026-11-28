@@ -128,6 +128,10 @@ public enum ToolRanker {
                 .replacingOccurrences(of: " session", with: "")
                 .replacingOccurrences(of: " today", with: "")
                 .trimmingCharacters(in: .whitespaces)
+            // "start a push day workout" → "push day", not "a push day".
+            for article in ["a ", "an ", "the ", "my "] where stripped.hasPrefix(article) {
+                stripped = String(stripped.dropFirst(article.count)); break
+            }
             if !stripped.isEmpty { params["name"] = stripped }
         case "log_activity":
             let activityPrefixes = ["i did ", "i went ", "just did ", "just finished ", "did "]
@@ -250,6 +254,13 @@ public enum ToolRanker {
                           "just finished", "log ", "took my", "had my"]
         let queryWords: Set<String> = ["how", "what", "show", "calories", "much", "many",
                                         "trend", "progress", "status", "summary", "left"]
+
+        // A question about what was logged is not a log: "how much protein
+        // have I had today?" carries "had" but asks for a total (deep coach
+        // run 2026-11-27 opened a food search for the whole sentence).
+        let questionStarters = ["how ", "what ", "what's ", "whats ", "which ", "when ", "why ",
+                                "did i ", "have i ", "am i ", "is my ", "are my ", "do i "]
+        if questionStarters.contains(where: { lower.hasPrefix($0) }) { return .query }
 
         for phrase in logPhrases {
             if lower.contains(phrase) { return .log }

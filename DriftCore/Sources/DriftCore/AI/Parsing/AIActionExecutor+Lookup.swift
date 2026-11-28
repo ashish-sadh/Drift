@@ -50,7 +50,11 @@ extension AIActionExecutor {
         // the higher-ranked "Roti Canai" (300 cal). A row counts as the plain
         // food when its name, minus any " / alias", "(note)" or ", variant"
         // tail, equals one of the query forms.
-        let queryForms = Set(searchQueries.map { $0.lowercased() })
+        // Both numbers of the noun: "almond" must also match the row "Almonds".
+        let queryForms = Set(searchQueries.flatMap { q -> [String] in
+            let l = q.lowercased()
+            return l.hasSuffix("s") ? [l] : [l, l + "s", l + "es"]
+        })
         for searchQuery in searchQueries {
             guard let results = try? AppDatabase.shared.searchFoodsRanked(query: searchQuery) else { continue }
             if let plain = results.prefix(15).first(where: { queryForms.contains(Self.baseFoodName($0.name)) }) {

@@ -35,6 +35,13 @@ public enum AIResponseCleaner {
             text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1) ")
         }
 
+        // Kimi-K3 sometimes narrates the presentation instructions before the
+        // answer: "Here's a warm, natural rewrite that meets all constraints:"
+        // (deep coach run 2026-11-27). Drop that one meta lead-in line.
+        text = text.replacingOccurrences(
+            of: #"^\s*here(?:'|’)?s an? [^\n:]{0,60}(?:rewrite|version|response|reply)[^\n:]{0,60}:\s*"#,
+            with: "", options: [.regularExpression, .caseInsensitive])
+
         // Remove mechanical preambles and question echoes
         let preambles = ["based on your data, ", "based on the context, ", "according to the data, ",
                          "according to your information, ", "based on the information provided, ",

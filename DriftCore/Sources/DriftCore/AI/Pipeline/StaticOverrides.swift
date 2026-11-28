@@ -440,9 +440,16 @@ public enum StaticOverrides {
             }
         }
 
+        // A calorie number inside a question is a budget, not an entry: "I'm
+        // craving something sweet, what's a good option under 200 calories?"
+        // opened a 200-cal manual entry named after the sentence (2026-11-27).
+        let isCalorieQuestion = lower.contains("?")
+            || ["under ", "below ", "less than ", "within ", "craving", "suggest", "what should"]
+                .contains(where: { lower.contains($0) })
+
         // Inline macros: "log 400 cal 30g protein lunch" or "chipotle bowl: 690 cal — 19g protein, 47g carbs, 51g fat"
         let macroPattern = #"(\d+)\s*(?:cal|kcal).*?(\d+)\s*(?:g\s*)?(?:p(?:rotein)?)"#
-        if let macroRegex = try? NSRegularExpression(pattern: macroPattern),
+        if !isCalorieQuestion, let macroRegex = try? NSRegularExpression(pattern: macroPattern),
            let macroMatch = macroRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)),
            let calRange = Range(macroMatch.range(at: 1), in: lower),
            let protRange = Range(macroMatch.range(at: 2), in: lower),
@@ -478,7 +485,7 @@ public enum StaticOverrides {
 
         // Quick-add raw calories: "log 500 cal", "log chipotle bowl 800 calories"
         let calPattern = #"(\d+)\s*(?:cal(?:ories?)?|kcal)\b"#
-        if let regex = try? NSRegularExpression(pattern: calPattern),
+        if !isCalorieQuestion, let regex = try? NSRegularExpression(pattern: calPattern),
            let match = regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)),
            let numRange = Range(match.range(at: 1), in: lower),
            let cal = Int(String(lower[numRange])), cal >= 50 && cal <= 5000 {
@@ -489,23 +496,8 @@ public enum StaticOverrides {
         }
 
         // Add supplement: "add vitamin D", "add creatine 5g"
-        if (lower.hasPrefix("add ") && (lower.contains("supplement") || lower.contains("vitamin") || lower.contains("to my stack")))
-            || lower.hasPrefix("add creatine") || lower.hasPrefix("add fish oil") || lower.hasPrefix("add magnesium") {
-            var name = lower.replacingOccurrences(of: "add ", with: "")
-                .replacingOccurrences(of: " to my stack", with: "")
-                .replacingOccurrences(of: " supplement", with: "")
-                .trimmingCharacters(in: .whitespaces)
-            var dosage: String? = nil
-            let dosagePattern = #"\s+(\d+\s*(?:g|mg|iu|mcg|ml))\s*$"#
-            if let dRegex = try? NSRegularExpression(pattern: dosagePattern, options: .caseInsensitive),
-               let dMatch = dRegex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
-               let dRange = Range(dMatch.range(at: 1), in: name) {
-                dosage = String(name[dRange])
-                name = String(name[..<dRange.lowerBound]).trimmingCharacters(in: .whitespaces)
-            }
-            if !name.isEmpty {
-                return .handler { SupplementService.addSupplement(name: name, dosage: dosage) }
-            }
+        if let (name, dosage) = parseAddSupplement(lower) {
+            return .handler { SupplementService.addSupplement(name: name, dosage: dosage) }
         }
 
         // Weekly comparison + cross-domain → routed through AIToolAgent for LLM presentation
@@ -766,6 +758,26 @@ public enum StaticOverrides {
     /// Extract food name from text before the first number/macro block.
     /// "mendocino salad: 690 cal..." → "Mendocino Salad"
     /// "log chipotle bowl 400 cal..." → "Chipotle Bowl"
+    /// "add magnesium 400mg to my supplements" → ("magnesium", "400mg"). Drops
+    /// the destination phrase first — it used to land in the name as
+    /// "Magnesium 400Mg To Mys" (deep coach run 2026-11-27).
+    nonisolated static func parseAddSupplement(_ lower: String) -> (name: String, dosage: String?)? {
+        let isAdd = (lower.hasPrefix("add ") && (lower.contains("supplement") || lower.contains("vitamin") || lower.contains("to my stack")))
+            || lower.hasPrefix("add creatine") || lower.hasPrefix("add fish oil") || lower.hasPrefix("add magnesium")
+        guard isAdd else { return nil }
+        var name = lower.replacingOccurrences(of: "add ", with: "")
+            .replacingOccurrences(of: #"\s+to\s+(my\s+)?(supplements?(\s+stack)?|stack|list)\s*$"#,
+                                  with: "", options: .regularExpression)
+            .replacingOccurrences(of: " supplement", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        var dosage: String? = nil
+        if let range = name.range(of: #"\s+\d+\s*(?:g|mg|iu|mcg|ml)\s*$"#, options: [.regularExpression, .caseInsensitive]) {
+            dosage = name[range].trimmingCharacters(in: .whitespaces)
+            name = String(name[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        }
+        return name.isEmpty ? nil : (name, dosage)
+    }
+
     private static func extractFoodName(from original: String, beforeFirstNumberIn lower: String) -> String? {
         guard let firstDigit = lower.firstIndex(where: { $0.isNumber }) else { return nil }
         var name = String(original[original.startIndex..<firstDigit])

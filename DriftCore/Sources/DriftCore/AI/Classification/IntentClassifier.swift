@@ -268,9 +268,16 @@ public enum IntentClassifier {
         if let intent = parseResponse(response) {
             return .toolCall(intent)
         }
-        let cleaned = response.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = stripEchoedContext(response).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return nil }
         return .text(cleaned)
+    }
+
+    /// Kimi-K3 sometimes echoes the `<recent_entries>` block it was given back
+    /// into its reply ("<recent_entries> 48|lunch|Roti… </recent_entries>Lunch
+    /// today: …"). Drop any `<tag>…</tag>` context block before the user sees it.
+    nonisolated static func stripEchoedContext(_ text: String) -> String {
+        text.replacingOccurrences(of: #"<([a-z_]+)>[\s\S]*?</\1>"#, with: "", options: .regularExpression)
     }
 
     /// Near-miss tool names the model occasionally invents (e.g. Gemma emitting

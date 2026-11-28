@@ -29,8 +29,11 @@ enum Seed {
         ).save()
 
         // 3. A losing trend (newest 78.8 < start 80 → on track, green).
-        for (date, kg) in [("2026-06-15", 79.4), ("2026-06-17", 79.1), ("2026-06-19", 78.8)] {
-            var w = WeightEntry(date: date, weightKg: kg, source: "manual")
+        // Relative dates: fixed ones went stale after 60 days and every weight
+        // question answered "No weight data yet" (2026-11-27).
+        for (daysAgo, kg) in [(6, 79.4), (4, 79.1), (2, 78.8)] {
+            let day = Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
+            var w = WeightEntry(date: DateFormatters.dateOnly.string(from: day), weightKg: kg, source: "manual")
             try db.saveWeightEntry(&w)
         }
 
