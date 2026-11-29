@@ -30,6 +30,9 @@ struct SharingView: View {
     /// The other party of every pending edge, either direction — so search can
     /// say "Requested" for someone asked days ago, not just this session.
     @State var pendingIDs: Set<String> = []
+    /// Friends I've asked to coach me who haven't answered yet — their strip
+    /// shows "Coach request sent" instead of a button that looks unpressed.
+    @State var pendingCoachIDs: Set<String> = []
     @State var requests: [FriendshipDTO] = []
     /// Requester profiles by user ID, so a request row can say WHO is asking —
     /// an identity-blind "Friend request" made accepting strangers the default.
@@ -332,8 +335,20 @@ struct SharingView: View {
     private func managementStrip(_ c: Connection) -> some View {
         HStack(spacing: 8) {
             if c.kind == .friend {
-                stripButton("Ask to coach me", tint: Theme.chartTrend) {
-                    await runManage { try await svc.requestCoachPromotion(c.profile.id) }
+                if pendingCoachIDs.contains(c.profile.id) {
+                    // Text, not a Label: "clock" has no Android mapping.
+                    Text("Coach request sent")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .foregroundStyle(Theme.textSecondary)
+                        .background(Theme.pillBackground, in: Capsule())
+                        .accessibilityIdentifier("coach-request-sent")
+                } else {
+                    stripButton("Ask to coach me", tint: Theme.chartTrend) {
+                        await runManage { try await svc.requestCoachPromotion(c.profile.id) }
+                        // Show it immediately even if the hub refetch is slow.
+                        if error == nil { pendingCoachIDs.insert(c.profile.id) }
+                    }
                 }
             }
             if c.kind == .coach {
@@ -922,9 +937,12 @@ struct SharingView: View {
         requests = await reqs ?? []
         incomingTemplates = await tmpls ?? []
         clientSessions = await sessions ?? []
-        pendingIDs = Set((await pending ?? []).map {
+        let pendingEdges = await pending ?? []
+        pendingIDs = Set(pendingEdges.map {
             $0.requesterId == me ? $0.addresseeId : $0.requesterId
         })
+        pendingCoachIDs = Set(pendingEdges.filter { $0.role == .trainer && $0.requesterId == me }
+            .map(\.addresseeId))
         // Only a real answer moves this. `isDiscoverable()` already applies the
         // absent-row default internally, so `nil` here means the check FAILED —
         // and a failed check must not repaint as either concrete state, least of
@@ -1065,7 +1083,7 @@ struct SharingView: View {
         // later.
         discoverable = nil
         incomingTemplates = []
-        clientSessions = []; requestedIDs = []; searchedOnce = false
+        clientSessions = []; requestedIDs = []; pendingCoachIDs = []; searchedOnce = false
     }
 
     /// Run an async action with unified busy/error handling.
@@ -1084,8 +1102,16 @@ struct SharingView: View {
         case .notSignedIn: return "Please sign in again."
         case .network(let m): return "Network error: \(m)"
         case .http(_, let m): return m
-        case .conflict(let m): return m.lowercased().contains("username") || m.lowercased().contains("duplicate")
-            ? "That username is taken — try another." : m
+        // Only a USERNAME clash says so. Every unique-constraint violation
+        // reads "duplicate key…", and mapping all of them to the username copy
+        // showed "That username is taken" for a repeated coach request.
+        case .conflict(let m):
+            let lower = m.lowercased()
+            if lower.contains("username") { return "That username is taken — try another." }
+            if lower.contains("friendships") || lower.contains("duplicate") {
+                return "You've already sent that request — waiting for them to answer."
+            }
+            return m
         case .forbidden: return "Your session expired — sign in again."
         case .decoding(let m): return "Unexpected response: \(m)"
         // Says the number and what to do about it. A ceiling the user can't see

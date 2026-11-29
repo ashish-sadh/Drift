@@ -1,4 +1,5 @@
 import XCTest
+import Testing
 import SwiftUI
 @testable import DriftCore
 @testable import Drift
@@ -46,4 +47,19 @@ final class SharingDiscoverableStateTests: XCTestCase {
         XCTAssertFalse(unknown ?? false)
         XCTAssertTrue(true as Bool? ?? false)
     }
+}
+
+// MARK: - Conflict copy (field 2026-11-28)
+
+/// A repeated coach request violated the friendships edge constraint and the
+/// user read "That username is taken". Only a username clash may say that.
+@Test @MainActor func conflictCopyNamesTheUsernameOnlyForUsernameClashes() {
+    let username = SharingView.message(for: .conflict(
+        "duplicate key value violates unique constraint \"profiles_username_key\""))
+    #expect(username.contains("username is taken"))
+
+    let edge = SharingView.message(for: .conflict(
+        "duplicate key value violates unique constraint \"friendships_edge_role_unique\""))
+    #expect(!edge.contains("username"))
+    #expect(edge.contains("already sent"))
 }

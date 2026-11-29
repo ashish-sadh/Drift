@@ -233,8 +233,21 @@ public final class SharingService {
         let row: [String: Any] = [
             "requester_id": uid, "addressee_id": profileID, "role": role.rawValue,
         ]
-        let _: [FriendshipDTO] = try await client.restInsert("friendships", body: [row],
-                                                             token: try await validToken())
+        do {
+            let _: [FriendshipDTO] = try await client.restInsert("friendships", body: [row],
+                                                                 token: try await validToken())
+        } catch SharingError.conflict(let msg) {
+            // One edge per (requester, addressee, role). If OUR identical
+            // request is already pending (a second tap — the button didn't
+            // visibly change after the first) or already accepted, asking
+            // again is a no-op, not an error. Field 2026-11-28: the repeat tap
+            // surfaced the raw duplicate as "That username is taken".
+            let mine = try await edges(with: profileID).first {
+                $0.requesterId == uid && $0.addresseeId == profileID && $0.role == role
+            }
+            if let mine, mine.status == .pending || mine.status == .accepted { return }
+            throw SharingError.conflict(msg)
+        }
     }
 
     // MARK: - Discovery (invite links + the public-profile switch)

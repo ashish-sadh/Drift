@@ -434,6 +434,38 @@ struct SharingServiceTests {
     /// Promotion is a REQUEST (operator decision 2026-07-29): one pending
     /// trainer edge, the friend edge untouched — never a PATCH, never an
     /// already-accepted insert, whoever initiated the friendship.
+    /// Field 2026-11-28: the first "Ask to coach me" tap created the pending
+    /// request, the button didn't change, the second tap hit the unique edge
+    /// constraint and the user saw "That username is taken". Asking again for
+    /// a request that's already pending is a no-op, not an error.
+    @Test func repeatedCoachRequestIsANoOpWhenAlreadyPending() async throws {
+        let mock = MockHTTP()
+        let (svc, db) = try makeService(mock)
+        signIn(svc, db: db)
+        mock.queue = [
+            (200, [Any]()),                                                   // ceiling read
+            (409, ["message": "duplicate key value violates unique constraint \"friendships_edge_role_unique\""] as [String: Any]),
+            (200, [["id": "e1", "requester_id": "me", "addressee_id": "hud",
+                    "status": "pending", "role": "trainer"]] as [[String: Any]]), // edge lookup
+        ]
+        try await svc.requestCoachPromotion("hud")   // must not throw
+    }
+
+    /// A conflict that ISN'T our pending/accepted request (e.g. they declined
+    /// it) still surfaces — we don't pretend it was sent.
+    @Test func coachRequestConflictOnADeclinedEdgeStillThrows() async throws {
+        let mock = MockHTTP()
+        let (svc, db) = try makeService(mock)
+        signIn(svc, db: db)
+        mock.queue = [
+            (200, [Any]()),
+            (409, ["message": "duplicate key value violates unique constraint \"friendships_edge_role_unique\""] as [String: Any]),
+            (200, [["id": "e1", "requester_id": "me", "addressee_id": "hud",
+                    "status": "blocked", "role": "trainer"]] as [[String: Any]]),
+        ]
+        await #expect(throws: (any Error).self) { try await svc.requestCoachPromotion("hud") }
+    }
+
     @Test func promotionSendsAPendingTrainerRequestAndTouchesNothingElse() async throws {
         let mock = MockHTTP()
         let (svc, db) = try makeService(mock)
