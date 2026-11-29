@@ -100,6 +100,35 @@ public struct MuscleRecoveryPoint: Codable, Sendable, Equatable, Identifiable {
         return daysSince == 0 ? "today" : "\(daysSince)d"
     }
 
+    /// This point as of `ageDays` after the briefing was computed. A briefing
+    /// only refreshes when the CLIENT's app pushes one, so a coach can be
+    /// reading a snapshot weeks old — field 2026-11-28: Sep 4's "Chest today"
+    /// was still shown as today in late November. Days are added and the
+    /// status re-graded with the default recovery window (the client's learned
+    /// per-group window isn't shared); past `untrainedAfterDays` it's untrained.
+    public func aged(byDays ageDays: Int) -> MuscleRecoveryPoint {
+        guard ageDays > 0, let daysSince else { return self }
+        let days = daysSince + ageDays
+        guard days <= MuscleRecoveryMap.untrainedAfterDays else {
+            return MuscleRecoveryPoint(group: group, status: .untrained, daysSince: days)
+        }
+        let status: Status
+        switch MuscleSoreness.status(hoursSince: Double(days) * 24,
+                                     recoveryHours: MuscleSoreness.defaultRecoveryHours) {
+        case .recovering: status = .recovering
+        case .moderate:   status = .moderate
+        case .recovered:  status = .recovered
+        }
+        return MuscleRecoveryPoint(group: group, status: status, daysSince: days)
+    }
+
+    /// Whole calendar days between when a briefing was computed and `now`.
+    public static func briefingAgeDays(updatedAt: Date, now: Date = Date(),
+                                       calendar: Calendar = .current) -> Int {
+        max(0, calendar.dateComponents([.day], from: calendar.startOfDay(for: updatedAt),
+                                       to: calendar.startOfDay(for: now)).day ?? 0)
+    }
+
     var payload: [String: Any] {
         var dict: [String: Any] = ["group": group, "status": status.rawValue]
         if let daysSince { dict["days_since"] = daysSince }

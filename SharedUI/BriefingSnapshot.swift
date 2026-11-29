@@ -11,6 +11,27 @@ import DriftCore
 /// coaches are never contacted, and a failure is silent — the next change
 /// retries.
 enum BriefingRepush {
+    static let lastPushKey = "drift.briefing.lastRepushAt"
+    /// Push at most this often from the launch / workout-finished paths.
+    static let staleAfter: TimeInterval = 6 * 3600
+
+    /// Re-push when the last push is older than `staleAfter`. Before this the
+    /// briefing only moved when notes or the sharing toggle changed, so a
+    /// client who just kept training (or stopped) left their coach reading a
+    /// frozen snapshot — field 2026-11-28: Sep 4's numbers shown in November.
+    /// Called on app launch and after a workout is saved (`force`).
+    @MainActor
+    static func ifStale(force: Bool = false, now: Date = Date()) async {
+        let last = DriftPlatform.keyValueStore.double(forKey: lastPushKey)
+        guard force || shouldPush(lastPushAt: last, now: now) else { return }
+        await afterNotesChanged()
+    }
+
+    /// Pure gate — `lastPushAt` is seconds since 1970, 0 when never.
+    nonisolated static func shouldPush(lastPushAt: Double, now: Date) -> Bool {
+        lastPushAt <= 0 || now.timeIntervalSince1970 - lastPushAt >= staleAfter
+    }
+
     @MainActor
     static func afterNotesChanged() async {
         let svc = SharingService.shared
@@ -23,6 +44,7 @@ enum BriefingRepush {
             let metrics = await BriefingSnapshot.metrics(level: level)
             try? await svc.shareBriefing(with: coach.id, level: level, notes: notes, metrics: metrics)
         }
+        DriftPlatform.keyValueStore.set(Date().timeIntervalSince1970, forKey: lastPushKey)
     }
 }
 

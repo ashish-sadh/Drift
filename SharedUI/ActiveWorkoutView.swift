@@ -1706,6 +1706,8 @@ struct ActiveWorkoutView: View {
         workoutEnded = true
         stopTimers()
         WorkoutService.clearSession()
+        // A finished workout is exactly what a coach is waiting to see.
+        Task { await BriefingRepush.ifStale(force: true) }
         let saveDate = pastDate != nil ? workoutDate : Date()
         var workout = Workout(name: workoutName, date: DateFormatters.dateOnly.string(from: saveDate),
                               durationSeconds: pastDate != nil ? nil : Int(Date().timeIntervalSince(startTime)),

@@ -675,3 +675,42 @@ struct ClientBriefingTests {
                 "and it lands in the shareable note log too")
     }
 }
+
+// MARK: - Aging a stale briefing (field 2026-11-28)
+
+/// Rohit's briefing was last pushed Sep 4 with "Chest today"; in late November
+/// his coach still read "Chest · today" and "5 workouts / 7d".
+struct BriefingAgingTests {
+    @Test func freshBriefingIsUnchanged() {
+        let p = MuscleRecoveryPoint(group: "Chest", status: .recovering, daysSince: 0)
+        #expect(p.aged(byDays: 0) == p)
+    }
+
+    @Test func monthsOldTodayBecomesUntrained() {
+        let p = MuscleRecoveryPoint(group: "Chest", status: .recovering, daysSince: 0)
+        let aged = p.aged(byDays: 86)
+        #expect(aged.status == .untrained)
+        #expect(aged.daysSince == 86)
+        #expect(aged.shortAge == "86d")
+    }
+
+    @Test func aFewDaysRegradesWithTheDefaultWindow() {
+        let p = MuscleRecoveryPoint(group: "Legs", status: .recovering, daysSince: 0)
+        #expect(p.aged(byDays: 2).status == .moderate)    // 48h of 72h
+        #expect(p.aged(byDays: 3).status == .recovered)   // 72h
+    }
+
+    @Test func neverTrainedStaysNeverTrained() {
+        let p = MuscleRecoveryPoint(group: "Core", status: .untrained)
+        #expect(p.aged(byDays: 30) == p)
+    }
+
+    @Test func ageCountsCalendarDays() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let pushed = Date(timeIntervalSince1970: 1_788_498_130)   // 2026-09-04 05:02 UTC
+        let later = pushed.addingTimeInterval(86 * 86_400)
+        #expect(MuscleRecoveryPoint.briefingAgeDays(updatedAt: pushed, now: later, calendar: cal) == 86)
+        #expect(MuscleRecoveryPoint.briefingAgeDays(updatedAt: later, now: pushed, calendar: cal) == 0)
+    }
+}

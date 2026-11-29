@@ -79,6 +79,9 @@ struct ContentView: View {
                 }
             }
             .onAppear { LiveWorkoutMonitor.shared.refresh() }
+            // Keep a coach's briefing current even when nothing else changed
+            // (throttled to every 6h; no-op when not sharing).
+            .task { await BriefingRepush.ifStale() }
             .onChange(of: LiveWorkoutMonitor.shared.wantsResume) { _, wants in
                 // The pill asked to resume: bring the Workout tab forward so its
                 // sheet presents. WorkoutView reads the same flag and opens.

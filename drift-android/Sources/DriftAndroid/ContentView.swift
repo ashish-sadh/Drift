@@ -92,6 +92,9 @@ struct ContentView: View {
         .background(imeProbe)
         .background(Theme.background.ignoresSafeArea())
         .onAppear { LiveWorkoutMonitor.shared.refresh() }
+        // Keep a coach's briefing current even when nothing else changed
+        // (throttled to every 6h; no-op when not sharing).
+        .task { await BriefingRepush.ifStale() }
         .onChange(of: LiveWorkoutMonitor.shared.wantsResume) { _, wants in
             // The pill asked to resume: bring the Workout tab forward (it's torn
             // down when not selected here, so this rebuilds WorkoutView, whose

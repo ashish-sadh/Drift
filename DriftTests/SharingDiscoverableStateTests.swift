@@ -63,3 +63,14 @@ final class SharingDiscoverableStateTests: XCTestCase {
     #expect(!edge.contains("username"))
     #expect(edge.contains("already sent"))
 }
+
+// MARK: - Briefing re-push cadence (field 2026-11-28)
+
+/// The briefing only moved when notes changed, so a coach read Sep 4's
+/// snapshot in November. Launch re-pushes once it's 6h old.
+@Test func briefingRepushGate() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(BriefingRepush.shouldPush(lastPushAt: 0, now: now))                       // never pushed
+    #expect(!BriefingRepush.shouldPush(lastPushAt: now.timeIntervalSince1970 - 3600, now: now))
+    #expect(BriefingRepush.shouldPush(lastPushAt: now.timeIntervalSince1970 - 6 * 3600, now: now))
+}

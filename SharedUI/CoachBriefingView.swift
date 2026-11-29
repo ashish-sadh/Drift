@@ -41,10 +41,17 @@ struct CoachBriefingView: View {
                 // three-week-old trend as current would change training on
                 // stale evidence. Absent on the client's own preview, where
                 // the numbers are live local data by construction.
-                if let updatedAt = briefing.updatedAt,
-                   let date = parseTimestamp(updatedAt) {
-                    Text("Updated \(RelativeTime.string(from: date))")
-                        .font(.caption2).foregroundStyle(Theme.textTertiary)
+                if let date = pushedDate {
+                    if ageDays >= 2 {
+                        // Stale enough to mislead: say so where it can't be
+                        // missed (field 2026-11-28 — a caption2 "Updated 3
+                        // months ago" went unread and Sep 4's "Chest today"
+                        // was taken as today).
+                        staleBanner(date)
+                    } else {
+                        Text("Updated \(RelativeTime.string(from: date))")
+                            .font(.caption2).foregroundStyle(Theme.textTertiary)
+                    }
                 }
 
                 if let plateaus = metrics.plateaus, !plateaus.isEmpty {
@@ -58,7 +65,8 @@ struct CoachBriefingView: View {
                 }
 
                 if let recovery = metrics.recovery, !recovery.isEmpty {
-                    recoveryCard(recovery)
+                    // Re-aged to today: "today" in an old snapshot isn't today.
+                    recoveryCard(recovery.map { $0.aged(byDays: ageDays) })
                 }
 
                 if !bodyCompLines.isEmpty { bodyCompCard }
@@ -102,11 +110,15 @@ struct CoachBriefingView: View {
     /// it's what makes every other number worth reading.
     var heroStats: [(value: String, label: String)] {
         var out: [(String, String)] = []
+        // A windowed count can't be re-aged — name the window's end instead
+        // of implying "the last 7 days" when the snapshot is older.
+        let asOf = (ageDays >= 1 ? pushedDate : nil)
+            .map { " to \(DateFormatters.shortDisplay.string(from: $0))" } ?? ""
         if let workouts = metrics.workoutsCompleted {
-            out.append(("\(workouts)", "workouts / \(metrics.windowDays)d"))
+            out.append(("\(workouts)", "workouts / \(metrics.windowDays)d\(asOf)"))
         }
         if let logged = metrics.daysLogged {
-            out.append(("\(logged)/\(metrics.windowDays)", "days logged"))
+            out.append(("\(logged)/\(metrics.windowDays)", "days logged\(asOf)"))
         }
         if let change = metrics.weightChangeLbs {
             // Neutral, not green/red: the coach view doesn't carry the
@@ -505,6 +517,27 @@ struct CoachBriefingView: View {
         case .moment: return "AI · from chat"
         case .observation: return "AI · program"
         }
+    }
+
+    /// When the client's app last pushed this briefing.
+    var pushedDate: Date? { briefing.updatedAt.flatMap(parseTimestamp) }
+
+    /// Whole days since that push — 0 for the client's own live preview.
+    var ageDays: Int {
+        pushedDate.map { MuscleRecoveryPoint.briefingAgeDays(updatedAt: $0) } ?? 0
+    }
+
+    func staleBanner(_ date: Date) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Last synced \(DateFormatters.shortDisplay.string(from: date)) · \(RelativeTime.string(from: date))")
+                .font(.caption.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+            Text("Their app hasn't sent an update since. Workout counts below are as of that date; recovery is aged to today.")
+                .font(.caption2).foregroundStyle(Theme.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Theme.fatYellow.opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
     }
 
     /// Postgres hands back `updated_at` with or without fractional seconds
