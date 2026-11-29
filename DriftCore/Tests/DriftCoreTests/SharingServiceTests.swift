@@ -381,6 +381,69 @@ struct SharingServiceTests {
         #expect(SharingSessionStore.load(db: db)?.userID == "new-uid")
     }
 
+    // MARK: Broadcast workouts (field 2026-11-29)
+
+    /// The server's real reply for a broadcast row: `trainer_id` is NULL.
+    /// `LiveWorkoutDTO.trainerId` was a non-optional String, so this reply
+    /// failed to decode and publishing stopped before any set was sent —
+    /// every shared workout on the server had 0 sets and stayed "live".
+    private func broadcastRow(_ id: String, status: String = "live",
+                              startedAt: String = "2026-11-28T04:16:23.244244+00:00") -> [String: Any] {
+        ["id": id, "client_id": "me", "trainer_id": NSNull(), "template_name": "Day 2",
+         "status": status, "audience": "all", "started_at": startedAt]
+    }
+
+    @Test func publishPushesEverySetAndClosesTheSession() async throws {
+        let mock = MockHTTP()
+        let (svc, db) = try makeService(mock)
+        signIn(svc, db: db)
+        mock.queue = [
+            (201, [broadcastRow("s1")]),          // session insert — trainer_id null
+            (201, [Any]()), (201, [Any]()),       // two sets
+            (200, [broadcastRow("s1", status: "completed")]),   // close
+        ]
+        let sets = [
+            SharingService.SharedSet(exerciseName: "Bench Press", exerciseOrder: 0, setOrder: 1,
+                                     weightLbs: 135, reps: 8, isWarmup: false),
+            SharingService.SharedSet(exerciseName: "Bench Press", exerciseOrder: 0, setOrder: 2,
+                                     weightLbs: 135, reps: 7, isWarmup: false),
+        ]
+        try await svc.publishCompletedWorkout(workoutName: "Day 2", sets: sets, audience: .all)
+
+        let setPosts = mock.requests.filter {
+            $0.httpMethod == "POST" && $0.url?.absoluteString.contains("live_workout_sets") == true
+        }
+        #expect(setPosts.count == 2)
+        #expect(mock.requests.last?.httpMethod == "PATCH")
+        #expect(mock.lastBody?["status"] as? String == "completed")
+    }
+
+    /// The coach's read asks for `trainer_id=is.null` rows — so EVERY row it
+    /// gets back has a null trainer. One undecodable row emptied the feed.
+    @Test func coachFeedDecodesBroadcastRowsAndHidesStaleLiveOnes() async throws {
+        let mock = MockHTTP()
+        let (svc, db) = try makeService(mock)
+        signIn(svc, db: db)
+        let recent = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-600))
+        mock.queue = [
+            (200, [Any]()),                                              // legacy trainer_id=me
+            (200, [["id": "f1", "requester_id": "rohit", "addressee_id": "me",
+                    "status": "accepted", "role": "trainer"]] as [[String: Any]]),  // connections
+            (200, [["id": "rohit", "username": "rohit"]] as [[String: Any]]),        // profiles
+            (200, [broadcastRow("done", status: "completed"),
+                   broadcastRow("stuck"),                                // live since Nov 28
+                   broadcastRow("now", startedAt: recent)]),             // live, just started
+        ]
+        let sessions = try await svc.clientSessions()
+        #expect(Set(sessions.map(\.id)) == ["done", "now"])
+    }
+
+    @Test func broadcastRowDecodesWithNullTrainer() throws {
+        let json = #"{"id":"s1","client_id":"c","trainer_id":null,"status":"completed"}"#
+        let dto = try JSONDecoder().decode(LiveWorkoutDTO.self, from: Data(json.utf8))
+        #expect(dto.trainerId == nil)
+    }
+
     @Test func validateSessionFalseWhenProfileWiped() async throws {
         let mock = MockHTTP()
         mock.queue = [(200, [[String: Any]]())]   // profiles?id=eq.me -> [] (account wiped)

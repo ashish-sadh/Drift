@@ -1126,8 +1126,10 @@ public final class SharingService {
         // in both shapes, but de-duplicating costs nothing and a doubled feed
         // entry reads as a bug.
         var seen = Set<String>()
+        let now = Date()
         return (legacy + owned)
             .filter { seen.insert($0.id).inserted }
+            .filter { !$0.isStaleLive(now: now) }
             .sorted { ($0.startedAt ?? "") > ($1.startedAt ?? "") }
     }
 

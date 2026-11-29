@@ -93,7 +93,12 @@ public struct SharedTemplateDTO: Codable, Sendable, Identifiable, Hashable {
 public struct LiveWorkoutDTO: Codable, Sendable, Identifiable, Hashable {
     public let id: String
     public let clientId: String
-    public let trainerId: String
+    /// nil for a BROADCAST session (one client-owned row, audience-scoped —
+    /// migrations 0012/0014); set only on legacy per-recipient rows. It was a
+    /// non-optional String until 2026-11-29, so every broadcast row failed to
+    /// decode: publishing stopped right after creating the session (no sets
+    /// ever reached the server) and every coach/friend feed read threw.
+    public let trainerId: String?
     public var templateName: String?
     public var status: SessionStatus
     public var startedAt: String?
@@ -121,6 +126,22 @@ public struct LiveWorkoutDTO: Codable, Sendable, Identifiable, Hashable {
     /// True when this was imported rather than logged in Drift — the
     /// distinction that decides whether a coach is interrupted (#1162).
     public var isImported: Bool { source == "health" }
+
+    /// A session still `live` long after it started was never finished — the
+    /// publish died between creating the row and closing it. Readers hide these
+    /// rather than advertising "is doing Day 2 🔴" for weeks with no sets.
+    public static let staleLiveAfter: TimeInterval = 6 * 3600
+
+    public func isStaleLive(now: Date = Date()) -> Bool {
+        guard status == .live, let started = startedAt.flatMap(Self.parseISO) else { return false }
+        return now.timeIntervalSince(started) > Self.staleLiveAfter
+    }
+
+    static func parseISO(_ s: String) -> Date? {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return iso.date(from: s) ?? ISO8601DateFormatter().date(from: s)
+    }
 
     /// Best timestamp for the activity feed: when it ended, else when it started.
     public var activityDate: Date? {
