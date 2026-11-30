@@ -89,6 +89,15 @@ struct DriftApp: App {
                 .sheet(isPresented: $showingBackupOnboarding) {
                     BackupOnboardingSheet()
                 }
+                .onAppear {
+                    // No shake-to-undo. iOS pops "Undo Typing" whenever it
+                    // senses a shake with recent typing in a field — at the
+                    // gym that's every pocket / bench / unlock with the
+                    // workout's weight & rep fields up, and tapping Undo
+                    // could wipe a logged weight (field 2026-11-29). Drift
+                    // has its own Undo where it matters (workout toasts).
+                    UIApplication.shared.applicationSupportsShakeToEdit = false
+                }
                 .task {
                     // Idempotent (#941): upgrades template custom exercises
                     // registered by older builds with their muscle slugs +
