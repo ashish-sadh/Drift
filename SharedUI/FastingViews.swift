@@ -259,9 +259,23 @@ struct FastingView: View {
 
     // MARK: Controls
 
+    /// Two rows of four: daily windows, then extended fasts. Eight chips in
+    /// one row would squeeze each to an unreadable sliver.
     var planPicker: some View {
+        VStack(spacing: 8) {
+            planRow(Array(FastingPlan.presets.prefix(4)))
+            planRow(Array(FastingPlan.presets.dropFirst(4)))
+            if (session.map { $0.targetMinutes / 60 } ?? planHours) > 24 {
+                Text("Extended fasts aren't for everyone. Drink water, keep electrolytes up, and stop if you feel dizzy or unwell. Talk to your doctor first if you have a medical condition.")
+                    .font(.caption2).foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    func planRow(_ plans: [FastingPlan]) -> some View {
         HStack(spacing: 8) {
-            ForEach(FastingPlan.presets) { plan in
+            ForEach(plans) { plan in
                 Button {
                     planHours = plan.hours
                     Preferences.fastingPlanHours = plan.hours

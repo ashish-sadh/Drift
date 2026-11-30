@@ -63,12 +63,27 @@ struct FastingServiceTests {
         #expect(FastingStage.at(elapsed: h(12.5)).title == "Fat-burning")
         #expect(FastingStage.at(elapsed: h(30)).title == "Full day")
         #expect(FastingStage.next(after: h(12.5))?.startHour == 16)
-        #expect(FastingStage.next(after: h(25)) == nil)
+        #expect(FastingStage.next(after: h(25))?.startHour == 36)
+        #expect(FastingStage.next(after: h(73)) == nil)
     }
 
     @Test func plansNameTheEatingWindow() {
         #expect(FastingPlan(hours: 16).name == "16:8")
         #expect(FastingPlan(hours: 24).name == "24h")
+        #expect(FastingPlan(hours: 48).name == "48h")
+        #expect(FastingPlan(hours: 48).isExtended && !FastingPlan(hours: 24).isExtended)
+        #expect(FastingPlan.presets.map(\.hours).contains(72))
+    }
+
+    /// Extended fasts get a reminder at each day-scale stage before the goal.
+    @Test func remindersForA48HourFast() {
+        let s = FastingSession(id: 9, startedAt: t0, targetMinutes: 48 * 60)
+        let ids = FastingService.reminders(for: s, now: t0).map(\.id)
+        #expect(ids.contains("drift.fast.9.h36"))
+        #expect(!ids.contains("drift.fast.9.h48"))          // == goal, not doubled
+        #expect(!ids.contains("drift.fast.9.h24"))          // == halfway (24h), folded in
+        #expect(ids.last == "drift.fast.9.goal")
+        #expect(FastingStage.at(elapsed: h(50)).title == "Two days")
     }
 
     @Test func remindersForA16HourFast() {
@@ -134,7 +149,7 @@ struct FastingServiceTests {
     }
 
     @Test func reminderIDsCoverEveryPlannedReminder() {
-        for target in [13, 16, 18, 20, 24] {
+        for target in FastingPlan.presets.map(\.hours) {
             let s = FastingSession(id: 3, startedAt: t0, targetMinutes: target * 60)
             let planned = Set(FastingService.reminders(for: s, now: t0).map(\.id))
             #expect(planned.isSubset(of: Set(FastingReminderSync.allIDs(sessionID: 3))))

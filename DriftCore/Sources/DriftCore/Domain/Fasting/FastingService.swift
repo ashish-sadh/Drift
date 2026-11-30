@@ -11,7 +11,12 @@ public struct FastingPlan: Sendable, Equatable, Identifiable {
 
     public init(hours: Int) { self.hours = hours }
 
-    public static let presets: [FastingPlan] = [13, 16, 18, 20, 24].map(FastingPlan.init)
+    /// Daily windows first, then extended fasts (operator 2026-11-30: "there
+    /// is no more than 24 hr fast").
+    public static let presets: [FastingPlan] = [13, 16, 18, 20, 24, 36, 48, 72].map(FastingPlan.init)
+
+    /// Past a day — the screen shows a safety note for these.
+    public var isExtended: Bool { hours > 24 }
     public static let defaultPlan = FastingPlan(hours: 16)
 }
 
@@ -31,6 +36,9 @@ public struct FastingStage: Sendable, Equatable {
         .init(startHour: 16, title: "Deep fast", detail: "This is the stretch a 16:8 plan aims for."),
         .init(startHour: 18, title: "Ketones rising", detail: "Many people start producing more ketones around here."),
         .init(startHour: 24, title: "Full day", detail: "A full 24 hours. Break your fast gently."),
+        .init(startHour: 36, title: "Extended", detail: "A day and a half. Keep up water and electrolytes."),
+        .init(startHour: 48, title: "Two days", detail: "48 hours. Listen to your body — stop if you feel unwell."),
+        .init(startHour: 72, title: "Three days", detail: "72 hours. Break this fast slowly, with something light."),
     ]
 
     /// The stage for `elapsed` seconds fasted.
