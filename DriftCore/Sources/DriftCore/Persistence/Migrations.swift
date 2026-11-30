@@ -9,7 +9,7 @@ public enum Migrations {
     /// fails with `Int.fetchOne(grdb_migrations) != currentVersion`.
     /// Stamped into the backup manifest so restore can detect a
     /// forward/backward migration scenario.
-    public static let currentVersion = 49
+    public static let currentVersion = 50
 
     public static func registerAll(_ migrator: inout DatabaseMigrator) {
         // v1: Weight tracking
@@ -790,6 +790,20 @@ public enum Migrations {
                 t.column("attempts", .integer).notNull().defaults(to: 0)
             }
             try db.create(index: "idx_telemetry_outbox_id", on: "telemetry_outbox", columns: ["id"])
+        }
+
+        // v50: fasting tracker. Additive — a new table, nothing existing is
+        // touched. `ifNotExists` so a re-run is harmless.
+        migrator.registerMigration("v50_fasting_session") { db in
+            try db.create(table: "fasting_session", ifNotExists: true) { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("started_at", .text).notNull()      // ISO-8601
+                t.column("target_minutes", .integer).notNull()
+                t.column("ended_at", .text)                   // nil = running
+                t.column("created_at", .text).notNull()
+            }
+            try db.create(index: "idx_fasting_session_started", on: "fasting_session",
+                          columns: ["started_at"], ifNotExists: true)
         }
     }
 

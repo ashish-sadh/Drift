@@ -381,6 +381,10 @@ struct TodayTab: View {
 
                     logChips
 
+                    // Fasting — same placement as iOS (right after the log
+                    // methods row). Shared view: SharedUI/FastingViews.swift.
+                    FastingCard()
+
                     mealsCard
 
                     statTrio

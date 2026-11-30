@@ -191,6 +191,13 @@ public enum AIContextBuilder {
             lines.append("Supplements: \(taken)/\(supplements.count)")
         }
 
+        // Fasting — read-only context so the coach can answer "how long have
+        // I been fasting?" / "how did my fasts go this week?".
+        if let line = FastingService.contextLine(current: try? FastingService.current(),
+                                                 history: (try? FastingService.history(limit: 14)) ?? []) {
+            lines.append(line)
+        }
+
         // Sleep/recovery (from cache)
         let sleep = sleepRecoveryContext()
         if !sleep.isEmpty && !sleep.contains("No sleep") {

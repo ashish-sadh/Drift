@@ -62,6 +62,17 @@ public enum Preferences {
         set { kv.set(newValue, forKey: aiEnabledKey) }
     }
 
+    // MARK: - Fasting
+
+    private static let fastingPlanHoursKey = "drift_fasting_plan_hours"
+
+    /// The fasting window the Start button uses ("16" = 16:8). Remembered
+    /// from the last plan picked.
+    public static var fastingPlanHours: Int {
+        get { let v = kv.integer(forKey: fastingPlanHoursKey); return v > 0 ? v : 16 }
+        set { kv.set(newValue, forKey: fastingPlanHoursKey) }
+    }
+
     // MARK: - Workout sharing (#1162)
 
     private static let shareWorkoutsWithFriendsKey = "drift_share_workouts_friends"

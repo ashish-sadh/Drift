@@ -51,4 +51,24 @@ struct AppleLocalNotifier: LocalNotifier {
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
     }
+
+    var supportsScheduling: Bool { true }
+
+    /// Timed alert (fasting milestones). A past date is dropped — the moment
+    /// it would have announced has already happened.
+    func schedule(id: String, title: String, body: String, at date: Date) async {
+        let interval = date.timeIntervalSinceNow
+        guard interval > 1 else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    func cancel(ids: [String]) async {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+    }
 }

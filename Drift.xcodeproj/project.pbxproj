@@ -141,6 +141,7 @@
 		931FBD142F6A079CA93F44A1 /* PhotoLogSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44967AE98D6E1B3E483C31E6 /* PhotoLogSettingsTests.swift */; };
 		93BB4F4C9A49061E5433BDB0 /* BackupServiceProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73428EA4B69D7713A6140D4 /* BackupServiceProbeTests.swift */; };
 		94F5CD3A73D0EAA80DCEA612 /* ConversationStatePersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C4AF4636637C2EF46CD085 /* ConversationStatePersistenceTests.swift */; };
+		962E25865726B3D9005CAC88 /* FastingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72B49AE4D7DA4161A4C0B4E8 /* FastingViews.swift */; };
 		9651570C14CC990D10D49A38 /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6600B041EB375AFCA49D19A /* WorkoutActivityAttributes.swift */; };
 		96A4FE9ADE8FF47326F95FBE /* FoodServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DAC7F3DE02D237C91936A3C /* FoodServiceTests.swift */; };
 		9828F6D5E316631E7B0A8420 /* FoodLogSheetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EACDB02677C363A05FD0592 /* FoodLogSheetTests.swift */; };
@@ -428,6 +429,7 @@
 		70967B704173BE9C3F988E68 /* ExercisePoses */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ExercisePoses; path = Drift/ExercisePoses; sourceTree = SOURCE_ROOT; };
 		722CE8B3925ADAFCD540ED0C /* UnitConversionEndToEndTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnitConversionEndToEndTests.swift; sourceTree = "<group>"; };
 		72ADCE850F5C06D2C23A57DC /* SpeechRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognitionService.swift; sourceTree = "<group>"; };
+		72B49AE4D7DA4161A4C0B4E8 /* FastingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FastingViews.swift; sourceTree = "<group>"; };
 		72EC852A2BA5AE382CB74BB2 /* CoachPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachPageView.swift; sourceTree = "<group>"; };
 		733818AD9667283F81C5D1C5 /* DashboardView+Cards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DashboardView+Cards.swift"; sourceTree = "<group>"; };
 		734A43F9D7C58B37BC8B6C07 /* ChatLatencyBenchmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatLatencyBenchmark.swift; sourceTree = "<group>"; };
@@ -648,6 +650,7 @@
 				12B8B416F88DD8A700930E34 /* ExercisePickerView.swift */,
 				438B9A646EE10372C4CE4BBE /* ExercisePoseViews.swift */,
 				19C12565F5386458D6B1B9A2 /* ExerciseVoiceLogSheet.swift */,
+				72B49AE4D7DA4161A4C0B4E8 /* FastingViews.swift */,
 				AB0560C8A55F7D957B7F4921 /* FocusedSocialViews.swift */,
 				CE1C2C759DEB2E972ADAF6B6 /* FoodLogViewModel.swift */,
 				814B3D811D16B9738D33196C /* FoodTabView.swift */,
@@ -1320,6 +1323,7 @@
 				F53B09509125A32622EC9BED /* ExercisePickerView.swift in Sources */,
 				03B2DCD4AB0BBFB2F177E4DE /* ExercisePoseViews.swift in Sources */,
 				743683D061EE62198FF1B2C2 /* ExerciseVoiceLogSheet.swift in Sources */,
+				962E25865726B3D9005CAC88 /* FastingViews.swift in Sources */,
 				ADDD7CCA7EA9B8017F76F366 /* FloatingTabBarClearance.swift in Sources */,
 				F64C59FBFB64F6322032E07A /* FocusedSocialViews.swift in Sources */,
 				E3CEF38E5F1D8E62C22B5543 /* FoodLogSheet.swift in Sources */,

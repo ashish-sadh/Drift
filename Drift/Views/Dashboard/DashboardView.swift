@@ -179,6 +179,9 @@ struct DashboardView: View {
                     // first-time users have 4 clear entry points into logging.
                     LogMethodCardsRow()
 
+                    // Fasting — one tap to start; a live ring while fasting.
+                    FastingCard()
+
                     // V7 Phase 2 (#821) — vertical meal timeline. Replaces
                     // the V6 4-slot Breakfast/Lunch/Dinner/Snacks list with a
                     // single dot-rail of every FoodEntry logged today. Empty

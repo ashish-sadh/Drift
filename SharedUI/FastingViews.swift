@@ -1,0 +1,476 @@
+import SwiftUI
+import DriftCore
+
+// Fasting tracker (operator request 2026-11-29): a Today card that starts a fast
+// in one tap and becomes a live animated ring, plus a full fasting screen with
+// plan, start-time edit, history and stats. Encouragement notifications are
+// planned by `FastingReminderSync`. Shared verbatim by iOS and Android.
+//
+// Android notes: no TimelineView on SkipUI — the clock ticks through a `.task`
+// loop writing @State; the time edit is ±buttons, not a DatePicker (which is
+// iOS-only here); views and state are non-private so Fuse can bridge them.
+
+/// Animated progress ring. Purple while fasting; green with a check once the
+/// goal is reached. Gently "breathes" while a fast is running.
+struct FastingRing: View {
+    let progress: Double
+    let reached: Bool
+    let active: Bool
+    var size: CGFloat = 56
+    var lineWidth: CGFloat = 7
+
+    @State var breathe = false
+
+    var tint: Color { reached ? Theme.deficit : Theme.chartTrend }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Theme.pillBackground, lineWidth: lineWidth)
+            // Idle: no arc at all (a round cap at 0% renders as a stray dot).
+            if active || progress > 0 {
+                Circle()
+                    .trim(from: 0, to: min(1, max(0.001, progress)))
+                    .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.easeInOut(duration: 0.8), value: progress)
+            }
+            if active {
+                // A thin ripple that starts OUTSIDE the track and fades as it
+                // grows — never overlapping the track, where a still frame
+                // read as a ring already full.
+                Circle()
+                    .stroke(tint.opacity(0.5), lineWidth: 1.5)
+                    .padding(-lineWidth / 2 - 2)
+                    .scaleEffect(breathe ? 1.12 : 1.0)
+                    .opacity(breathe ? 0 : 0.7)
+                    .animation(.easeOut(duration: 2.4).repeatForever(autoreverses: false), value: breathe)
+            }
+            if reached {
+                Image(systemName: sym("checkmark"))
+                    .font(.system(size: size * 0.3, weight: .bold))
+                    .foregroundStyle(Theme.deficit)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .frame(width: size, height: size)
+        .animation(.spring(response: 0.45, dampingFraction: 0.6), value: reached)
+        .onAppear { if active { breathe = true } }
+    }
+}
+
+/// Today-tab card: "Start 16:8" when idle; a live ring + clock while fasting.
+struct FastingCard: View {
+    @State var session: FastingSession? = nil
+    @State var lastFast: FastingSession? = nil
+    @State var now = Date()
+    @State var showingSheet = false
+    @State var planHours = Preferences.fastingPlanHours
+
+    var body: some View {
+        Button { showingSheet = true } label: { content }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("fasting-card")
+            .task {
+                reload()
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    now = Date()
+                }
+            }
+            .sheet(isPresented: $showingSheet, onDismiss: { reload() }) {
+                FastingView(onClose: { showingSheet = false; reload() })
+            }
+    }
+
+    @ViewBuilder var content: some View {
+        HStack(spacing: 14) {
+            if let s = session {
+                FastingRing(progress: s.progress(now: now), reached: s.reachedGoal(now: now), active: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("FASTING · \(FastingPlan(hours: s.targetMinutes / 60).name)")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                    Text(FastingService.clock(s.elapsed(now: now)))
+                        .font(.title2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(s.reachedGoal(now: now)
+                         ? "Goal reached 🎉 · \(FastingStage.at(elapsed: s.elapsed(now: now)).title)"
+                         : "\(FastingService.formatHours(s.targetSeconds - s.elapsed(now: now))) left · \(FastingStage.at(elapsed: s.elapsed(now: now)).title)")
+                        .font(.caption).foregroundStyle(s.reachedGoal(now: now) ? Theme.deficit : Theme.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: sym("chevron.right"))
+                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.textTertiary)
+            } else {
+                FastingRing(progress: 0, reached: false, active: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("FASTING").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                    Text(lastFastLine).font(.subheadline).foregroundStyle(Theme.textPrimary).lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                Button { startNow() } label: {
+                    Text("Start \(FastingPlan(hours: planHours).name)")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Theme.ink, in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("fasting-start")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    var lastFastLine: String {
+        guard let last = lastFast else { return "Track your fasting window" }
+        let when = RelativeTime.string(from: last.endDate ?? last.startDate)
+        return "Last fast \(FastingService.formatHours(last.elapsed())) · \(when)"
+    }
+
+    func reload() {
+        planHours = Preferences.fastingPlanHours
+        session = try? FastingService.current()
+        lastFast = (try? FastingService.history(limit: 1))?.first
+        now = Date()
+        DriftPlatform.uiRefreshKick?()
+    }
+
+    func startNow() {
+        guard let s = try? FastingService.start(targetMinutes: planHours * 60) else { return }
+        session = s
+        DriftPlatform.uiRefreshKick?()
+        Task { await FastingActions.afterStart(s) }
+    }
+}
+
+/// Side effects shared by the card and the screen.
+enum FastingActions {
+    /// Ask for notification permission at a deliberate moment (the Start tap),
+    /// only where scheduling actually works, then plan the reminders.
+    @MainActor
+    static func afterStart(_ session: FastingSession) async {
+        if let n = DriftPlatform.notifier, n.supportsScheduling {
+            _ = await n.requestAuthorization()
+        }
+        await FastingReminderSync.replan(for: session)
+    }
+}
+
+/// Full fasting screen: big ring, plan, start-time edit, end, stats, history.
+struct FastingView: View {
+    var onClose: () -> Void = {}
+
+    @State var session: FastingSession? = nil
+    @State var history: [FastingSession] = []
+    @State var now = Date()
+    @State var planHours = Preferences.fastingPlanHours
+    @State var confirmingDiscard = false
+    @State var endedSummary: String? = nil
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    hero
+                    if session != nil { activeControls } else { idleControls }
+                    if let endedSummary {
+                        Text(endedSummary)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.deficit)
+                            .frame(maxWidth: .infinity)
+                            .padding(12)
+                            .background(Theme.deficitSoft, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
+                    }
+                    statsRow
+                    historyCard
+                    Text("Fasting stages are general information, not medical advice. If you're pregnant, diabetic or on medication, check with your doctor before fasting.")
+                        .font(.caption2).foregroundStyle(Theme.textTertiary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 8)
+                }
+                .padding(16)
+            }
+            .background(Theme.background)
+            .navigationTitle("Fasting")
+            #if !os(Android)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { onClose() }
+                }
+            }
+        }
+        .task {
+            reload()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                now = Date()
+            }
+        }
+    }
+
+    // MARK: Hero ring
+
+    var hero: some View {
+        let elapsed = session?.elapsed(now: now) ?? 0
+        let reached = session?.reachedGoal(now: now) ?? false
+        let stage = FastingStage.at(elapsed: elapsed)
+        return VStack(spacing: 12) {
+            ZStack {
+                FastingRing(progress: session?.progress(now: now) ?? 0, reached: reached,
+                            active: session != nil, size: 220, lineWidth: 16)
+                VStack(spacing: 4) {
+                    if let s = session {
+                        Text(reached ? "GOAL REACHED" : "ELAPSED")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(reached ? Theme.deficit : Theme.textSecondary)
+                        Text(FastingService.clock(elapsed))
+                            .font(.system(size: 34, weight: .bold).monospacedDigit())
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("of \(FastingService.formatHours(s.targetSeconds))")
+                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                    } else {
+                        Text("Ready").font(.title2.weight(.bold)).foregroundStyle(Theme.textPrimary)
+                        Text("\(FastingPlan(hours: planHours).name) plan")
+                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .padding(.top, reached ? 30 : 0)
+            }
+            if session != nil {
+                VStack(spacing: 3) {
+                    Text(stage.title).font(.headline).foregroundStyle(Theme.textPrimary)
+                    Text(stage.detail).font(.caption).foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                    if let next = FastingStage.next(after: elapsed) {
+                        Text("Next: \(next.title) in \(FastingService.formatHours(TimeInterval(next.startHour) * 3600 - elapsed))")
+                            .font(.caption2).foregroundStyle(Theme.textTertiary)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .card()
+    }
+
+    // MARK: Controls
+
+    var planPicker: some View {
+        HStack(spacing: 8) {
+            ForEach(FastingPlan.presets) { plan in
+                Button {
+                    planHours = plan.hours
+                    Preferences.fastingPlanHours = plan.hours
+                    if session != nil {
+                        if let s = try? FastingService.updateTarget(minutes: plan.targetMinutes) {
+                            session = s
+                            Task { await FastingReminderSync.replan(for: s) }
+                        }
+                    }
+                    DriftPlatform.uiRefreshKick?()
+                } label: {
+                    Text(plan.name)
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(isSelected(plan) ? Theme.ink : Theme.pillBackground, in: Capsule())
+                        .foregroundStyle(isSelected(plan) ? .white : Theme.textPrimary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    func isSelected(_ plan: FastingPlan) -> Bool {
+        (session.map { $0.targetMinutes / 60 } ?? planHours) == plan.hours
+    }
+
+    var idleControls: some View {
+        VStack(spacing: 12) {
+            planPicker
+            Button { start() } label: {
+                Text("Start fast")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("fasting-start-big")
+            Text("Started earlier? Start now, then adjust the start time.")
+                .font(.caption2).foregroundStyle(Theme.textTertiary)
+        }
+        .card()
+    }
+
+    var activeControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let s = session {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("STARTED").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                        Text(DateFormatters.shortTime.string(from: s.startDate))
+                            .font(.headline).foregroundStyle(Theme.textPrimary)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("GOAL").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                        Text(DateFormatters.shortTime.string(from: s.goalDate))
+                            .font(.headline).foregroundStyle(Theme.textPrimary)
+                    }
+                }
+                HStack(spacing: 8) {
+                    shiftButton("−1h", by: -3600)
+                    shiftButton("−15m", by: -900)
+                    shiftButton("+15m", by: 900)
+                }
+                planPicker
+                Button { end() } label: {
+                    Text("End fast")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("fasting-end")
+                Button {
+                    if confirmingDiscard { discard() } else { confirmingDiscard = true }
+                    DriftPlatform.uiRefreshKick?()
+                } label: {
+                    Text(confirmingDiscard ? "Tap again to discard this fast" : "Discard (started by mistake)")
+                        .font(.caption).foregroundStyle(Theme.surplus)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .card()
+    }
+
+    func shiftButton(_ label: String, by seconds: TimeInterval) -> some View {
+        Button {
+            guard let s = session else { return }
+            let target = min(Date(), s.startDate.addingTimeInterval(seconds))
+            if let moved = try? FastingService.updateStart(to: target) {
+                session = moved
+                Task { await FastingReminderSync.replan(for: moved) }
+            }
+            DriftPlatform.uiRefreshKick?()
+        } label: {
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(Theme.pillBackground, in: Capsule())
+                .foregroundStyle(Theme.textPrimary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Stats + history
+
+    var statsRow: some View {
+        let st = FastingService.stats(for: history, now: now)
+        return HStack(spacing: 8) {
+            statTile("\(st.streakDays)", "day streak")
+            statTile(st.completedCount == 0 ? "—" : FastingService.formatHours(st.averageHours * 3600), "average")
+            statTile(st.completedCount == 0 ? "—" : FastingService.formatHours(st.longestHours * 3600), "longest")
+        }
+    }
+
+    func statTile(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(Theme.textPrimary)
+            Text(label).font(.caption2).foregroundStyle(Theme.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
+    }
+
+    var historyCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("RECENT FASTS").sectionHeading()
+            if history.isEmpty {
+                Text("Your finished fasts will show up here.")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+            } else {
+                ForEach(history.prefix(10)) { f in
+                    historyRow(f)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    func historyRow(_ f: FastingSession) -> some View {
+        let fraction = min(1, f.progress())
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(DateFormatters.dayDisplay.string(from: f.startDate))
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                Spacer()
+                Text(FastingService.formatHours(f.elapsed()))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Theme.textPrimary)
+                Text("/ \(FastingService.formatHours(f.targetSeconds))")
+                    .font(.caption).foregroundStyle(Theme.textTertiary)
+                if f.reachedGoal() {
+                    Image(systemName: sym("checkmark.circle.fill"))
+                        .font(.caption).foregroundStyle(Theme.deficit)
+                }
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.pillBackground)
+                    Capsule().fill(f.reachedGoal() ? Theme.deficit : Theme.chartTrend)
+                        .frame(width: max(4, geo.size.width * fraction))
+                }
+            }
+            .frame(height: 6)
+        }
+    }
+
+    // MARK: Actions
+
+    func reload() {
+        planHours = Preferences.fastingPlanHours
+        session = try? FastingService.current()
+        history = (try? FastingService.history(limit: 30)) ?? []
+        now = Date()
+        DriftPlatform.uiRefreshKick?()
+    }
+
+    func start() {
+        endedSummary = nil
+        guard let s = try? FastingService.start(targetMinutes: planHours * 60) else { return }
+        session = s
+        DriftPlatform.uiRefreshKick?()
+        Task { await FastingActions.afterStart(s) }
+    }
+
+    func end() {
+        guard let ended = try? FastingService.end() else { return }
+        endedSummary = ended.reachedGoal()
+            ? "You fasted \(FastingService.formatHours(ended.elapsed())) — goal reached 🎉"
+            : "You fasted \(FastingService.formatHours(ended.elapsed())). Every hour counts."
+        Task { await FastingReminderSync.clear(for: ended) }
+        reload()
+    }
+
+    func discard() {
+        let current = session
+        try? FastingService.discardActive()
+        confirmingDiscard = false
+        if let current { Task { await FastingReminderSync.clear(for: current) } }
+        reload()
+    }
+}

@@ -81,6 +81,8 @@ Stage 5: LLM fallback with context (~10-20s)                  → conversation
 ## Tab Structure
 Today | Food | Workout | Body | More (floating Drift Coach bubble bottom-right)
 
+Today hosts the **Fasting** card (2026-11-29): one-tap Start (13:11 / 16:8 / 18:6 / 20:4 / 24h), live animated ring + stage, full screen with start-time edit, history and streak/average/longest. Milestone encouragement notifications on iOS (halfway, 12h+ stages, goal); Android reminders pending (no scheduling bridge yet). Local-only (`fasting_session`, migration v50). Chat is read-only: the coach sees the running fast / last-7-days summary in its day context.
+
 ## Apple Developer
 - Team ID: ZJ5H5XH82A
 - API Key: 623N7AD6BJ, Issuer: ad762446-bede-4bcd-9776-a3613c669447

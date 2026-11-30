@@ -32,6 +32,25 @@ public protocol LocalNotifier: Sendable {
     /// replaces rather than stacks, so a poll that runs twice over the same
     /// unread message doesn't notify twice.
     func notify(id: String, title: String, body: String, deepLink: String?) async
+
+    /// Whether `schedule` actually delivers later with the app closed. False
+    /// until a platform implements it (Android: no AlarmManager bridge yet —
+    /// tracked as a parity issue), so callers can avoid prompting for a
+    /// permission that would buy nothing.
+    var supportsScheduling: Bool { get }
+
+    /// Deliver an alert at `date`, even if the app isn't running. Same id
+    /// semantics as `notify`: re-scheduling an id replaces it.
+    func schedule(id: String, title: String, body: String, at date: Date) async
+
+    /// Cancel pending scheduled alerts by id. Unknown ids are ignored.
+    func cancel(ids: [String]) async
+}
+
+public extension LocalNotifier {
+    var supportsScheduling: Bool { false }
+    func schedule(id: String, title: String, body: String, at date: Date) async {}
+    func cancel(ids: [String]) async {}
 }
 
 /// The events Drift can raise, and who is allowed to be interrupted by each.
