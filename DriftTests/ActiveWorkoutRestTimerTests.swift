@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import ActivityKit
 @testable import Drift
 
 /// Tier 1 — rest-timer anchor identity (field report 2026-07-16: "timer
@@ -95,4 +96,24 @@ struct ActiveWorkoutRestTimerTests {
     #expect(!ActiveWorkoutView.shouldPersistOnDismiss(workoutEnded: true, isLive: true, hasExercises: true))
     #expect(!ActiveWorkoutView.shouldPersistOnDismiss(workoutEnded: false, isLive: false, hasExercises: false))
     #expect(ActiveWorkoutView.shouldPersistOnDismiss(workoutEnded: false, isLive: false, hasExercises: true))
+}
+
+// MARK: - Live Activity de-duplication (field 2026-11-29)
+
+/// Two identical workout cards stacked on the lock screen: a rest that ran out
+/// marked the activity stale, and the old code only reused ACTIVE ones.
+@Test func liveActivityReusesAStaleActivityInsteadOfStacking() {
+    #expect(WorkoutLiveActivityController.isReusable(.stale))
+    #expect(WorkoutLiveActivityController.isReusable(.active))
+    #expect(!WorkoutLiveActivityController.isReusable(.ended))
+    #expect(!WorkoutLiveActivityController.isReusable(.dismissed))
+}
+
+@Test func liveActivityKeepsOneAndEndsTheExtras() {
+    let plan = WorkoutLiveActivityController.plan(activities: [
+        (id: "gone", reusable: false), (id: "a", reusable: true), (id: "b", reusable: true),
+    ])
+    #expect(plan.keep == "a")
+    #expect(plan.end == ["b"])
+    #expect(WorkoutLiveActivityController.plan(activities: []).keep == nil)
 }
