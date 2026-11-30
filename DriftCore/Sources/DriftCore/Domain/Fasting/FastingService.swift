@@ -17,6 +17,31 @@ public struct FastingPlan: Sendable, Equatable, Identifiable {
 
     /// Past a day — the screen shows a safety note for these.
     public var isExtended: Bool { hours > 24 }
+    /// Past three days — the note becomes "medically supervised".
+    public var isProlonged: Bool { hours > 72 }
+
+    /// Hard ceiling for any fast Drift will time: 7 days. Beyond that it's a
+    /// medical procedure, not something to track in a phone.
+    public static let maxHours = 168
+    public static let minHours = 12
+    /// The custom stepper moves in half-day steps.
+    public static let customStepHours = 12
+
+    /// The custom stepper: snap onto the 12h grid in the direction of travel,
+    /// then step, staying within 12h … 7 days. 16 → +12 → 24, 16 → −12 → 12,
+    /// 24 → +12 → 36, 168 → +12 → 168.
+    public static func stepped(from hours: Int, by delta: Int) -> Int {
+        let step = customStepHours
+        let onGrid = hours % step == 0
+        let snapped: Int
+        if onGrid { snapped = hours + delta }
+        else if delta > 0 { snapped = (hours / step + 1) * step }
+        else { snapped = (hours / step) * step }
+        return min(maxHours, max(minHours, snapped))
+    }
+
+    /// Clamp any requested target into Drift's supported range.
+    public static func clampedHours(_ h: Int) -> Int { min(maxHours, max(1, h)) }
     public static let defaultPlan = FastingPlan(hours: 16)
 }
 
@@ -27,18 +52,21 @@ public struct FastingStage: Sendable, Equatable {
     public let startHour: Int
     public let title: String
     public let detail: String
+    /// Badge for the timeline graphic. Emoji, not SF Symbols: they render the
+    /// same on iOS and Android with no icon-mapping gap.
+    public let emoji: String
 
     public static let all: [FastingStage] = [
-        .init(startHour: 0, title: "Fed", detail: "Your body is digesting your last meal."),
-        .init(startHour: 4, title: "Settling", detail: "Blood sugar is easing back toward baseline."),
-        .init(startHour: 8, title: "Post-meal", detail: "Your last meal is digested; your body starts drawing on stored energy."),
-        .init(startHour: 12, title: "Fat-burning", detail: "Around now your body leans more on stored fat for fuel."),
-        .init(startHour: 16, title: "Deep fast", detail: "This is the stretch a 16:8 plan aims for."),
-        .init(startHour: 18, title: "Ketones rising", detail: "Many people start producing more ketones around here."),
-        .init(startHour: 24, title: "Full day", detail: "A full 24 hours. Break your fast gently."),
-        .init(startHour: 36, title: "Extended", detail: "A day and a half. Keep up water and electrolytes."),
-        .init(startHour: 48, title: "Two days", detail: "48 hours. Listen to your body — stop if you feel unwell."),
-        .init(startHour: 72, title: "Three days", detail: "72 hours. Break this fast slowly, with something light."),
+        .init(startHour: 0, title: "Fed", detail: "Your body is digesting your last meal.", emoji: "🍽️"),
+        .init(startHour: 4, title: "Settling", detail: "Blood sugar is easing back toward baseline.", emoji: "📉"),
+        .init(startHour: 8, title: "Post-meal", detail: "Your last meal is digested; your body starts drawing on stored energy.", emoji: "🔋"),
+        .init(startHour: 12, title: "Fat-burning", detail: "Around now your body leans more on stored fat for fuel.", emoji: "🔥"),
+        .init(startHour: 16, title: "Deep fast", detail: "This is the stretch a 16:8 plan aims for.", emoji: "💪"),
+        .init(startHour: 18, title: "Ketones rising", detail: "Many people start producing more ketones around here.", emoji: "⚡"),
+        .init(startHour: 24, title: "Autophagy", detail: "A full day. Autophagy — your cells' clean-up and recycling — is commonly said to ramp up around here, though most of the evidence comes from animal studies.", emoji: "♻️"),
+        .init(startHour: 36, title: "Extended", detail: "A day and a half. Keep up water and electrolytes.", emoji: "🌙"),
+        .init(startHour: 48, title: "Two days", detail: "48 hours. Listen to your body — stop if you feel unwell.", emoji: "🏔️"),
+        .init(startHour: 72, title: "Three days", detail: "72 hours. Fasts this long are best done with medical guidance. Break it slowly, with something light.", emoji: "🏆"),
     ]
 
     /// The stage for `elapsed` seconds fasted.
@@ -94,7 +122,7 @@ public enum FastingService {
                              now: Date = Date(), db: AppDatabase = .shared) throws -> FastingSession {
         guard try current(db: db) == nil else { throw FastingError.alreadyFasting }
         guard start <= now.addingTimeInterval(60) else { throw FastingError.startInFuture }
-        var session = FastingSession(startedAt: start, targetMinutes: max(60, targetMinutes),
+        var session = FastingSession(startedAt: start, targetMinutes: clampTarget(targetMinutes),
                                      createdAt: now)
         session.id = try db.writer.write { conn -> Int64 in
             try session.insert(conn)
@@ -126,7 +154,7 @@ public enum FastingService {
     @discardableResult
     public static func updateTarget(minutes: Int, db: AppDatabase = .shared) throws -> FastingSession {
         guard var session = try current(db: db) else { throw FastingError.notFasting }
-        session.targetMinutes = max(60, minutes)
+        session.targetMinutes = clampTarget(minutes)
         try db.writer.write { try session.update($0) }
         return session
     }
@@ -225,6 +253,11 @@ public enum FastingService {
         let hit = week.filter { $0.reachedGoal() }.count
         let avg = week.map { $0.elapsed() }.reduce(0, +) / Double(week.count)
         return "Fasting last 7 days: \(week.count) \(week.count == 1 ? "fast" : "fasts"), average \(formatHours(avg)), \(hit) hit their goal. Not fasting right now."
+    }
+
+    /// 1 hour … 7 days.
+    static func clampTarget(_ minutes: Int) -> Int {
+        min(FastingPlan.maxHours * 60, max(60, minutes))
     }
 
     /// "16h" / "16h 30m" / "45m".

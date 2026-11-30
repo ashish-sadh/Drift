@@ -61,7 +61,8 @@ struct FastingServiceTests {
     @Test func stagesProgressWithTime() {
         #expect(FastingStage.at(elapsed: 0).title == "Fed")
         #expect(FastingStage.at(elapsed: h(12.5)).title == "Fat-burning")
-        #expect(FastingStage.at(elapsed: h(30)).title == "Full day")
+        #expect(FastingStage.at(elapsed: h(30)).title == "Autophagy")
+        #expect(FastingStage.at(elapsed: h(100)).title == "Three days")
         #expect(FastingStage.next(after: h(12.5))?.startHour == 16)
         #expect(FastingStage.next(after: h(25))?.startHour == 36)
         #expect(FastingStage.next(after: h(73)) == nil)
@@ -154,5 +155,38 @@ struct FastingServiceTests {
             let planned = Set(FastingService.reminders(for: s, now: t0).map(\.id))
             #expect(planned.isSubset(of: Set(FastingReminderSync.allIDs(sessionID: 3))))
         }
+    }
+
+    /// Longer fasts (operator 2026-11-30) — but never past 7 days.
+    @Test func targetIsCappedAtSevenDays() throws {
+        let db = try AppDatabase.empty()
+        let s = try FastingService.start(targetMinutes: 500 * 60, at: t0, now: t0, db: db)
+        #expect(s.targetMinutes == 168 * 60)
+        let changed = try FastingService.updateTarget(minutes: 96 * 60, db: db)
+        #expect(changed.targetMinutes == 96 * 60)
+        #expect(FastingPlan(hours: 96).isProlonged && !FastingPlan(hours: 72).isProlonged)
+    }
+
+    /// A 96h fast: halfway (48h) absorbs the 48h stage; 72h stage; goal.
+    @Test func remindersForAFourDayFast() {
+        let s = FastingSession(id: 4, startedAt: t0, targetMinutes: 96 * 60)
+        let ids = FastingService.reminders(for: s, now: t0).map(\.id)
+        #expect(ids.contains("drift.fast.4.half") && ids.contains("drift.fast.4.h72"))
+        #expect(!ids.contains("drift.fast.4.h48"))
+        #expect(ids.last == "drift.fast.4.goal")
+    }
+
+    @Test func everyStageHasABadge() {
+        #expect(FastingStage.all.allSatisfy { !$0.emoji.isEmpty })
+        #expect(FastingStage.all.contains { $0.title == "Autophagy" && $0.startHour == 24 })
+    }
+
+    @Test func customStepperSnapsAndClamps() {
+        #expect(FastingPlan.stepped(from: 16, by: 12) == 24)
+        #expect(FastingPlan.stepped(from: 16, by: -12) == 12)
+        #expect(FastingPlan.stepped(from: 24, by: 12) == 36)
+        #expect(FastingPlan.stepped(from: 72, by: 12) == 84)
+        #expect(FastingPlan.stepped(from: 168, by: 12) == 168)
+        #expect(FastingPlan.stepped(from: 12, by: -12) == 12)
     }
 }

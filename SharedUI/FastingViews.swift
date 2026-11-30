@@ -18,6 +18,9 @@ struct FastingRing: View {
     let active: Bool
     var size: CGFloat = 56
     var lineWidth: CGFloat = 7
+    /// The small Today ring shows a check on goal; the big ring already says
+    /// "GOAL REACHED" in words and its check would sit on top of the clock.
+    var showsCheck: Bool = true
 
     @State var breathe = false
 
@@ -46,7 +49,7 @@ struct FastingRing: View {
                     .opacity(breathe ? 0 : 0.7)
                     .animation(.easeOut(duration: 2.4).repeatForever(autoreverses: false), value: breathe)
             }
-            if reached {
+            if reached && showsCheck {
                 Image(systemName: sym("checkmark"))
                     .font(.system(size: size * 0.3, weight: .bold))
                     .foregroundStyle(Theme.deficit)
@@ -183,6 +186,8 @@ struct FastingView: View {
                             .padding(12)
                             .background(Theme.deficitSoft, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
                     }
+                    FastingTimeline(elapsed: session.map { $0.elapsed(now: now) },
+                                    targetHours: session.map { $0.targetMinutes / 60 } ?? planHours)
                     statsRow
                     historyCard
                     Text("Fasting stages are general information, not medical advice. If you're pregnant, diabetic or on medication, check with your doctor before fasting.")
@@ -221,7 +226,7 @@ struct FastingView: View {
         return VStack(spacing: 12) {
             ZStack {
                 FastingRing(progress: session?.progress(now: now) ?? 0, reached: reached,
-                            active: session != nil, size: 220, lineWidth: 16)
+                            active: session != nil, size: 220, lineWidth: 16, showsCheck: false)
                 VStack(spacing: 4) {
                     if let s = session {
                         Text(reached ? "GOAL REACHED" : "ELAPSED")
@@ -238,7 +243,6 @@ struct FastingView: View {
                             .font(.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }
-                .padding(.top, reached ? 30 : 0)
             }
             if session != nil {
                 VStack(spacing: 3) {
@@ -265,7 +269,12 @@ struct FastingView: View {
         VStack(spacing: 8) {
             planRow(Array(FastingPlan.presets.prefix(4)))
             planRow(Array(FastingPlan.presets.dropFirst(4)))
-            if (session.map { $0.targetMinutes / 60 } ?? planHours) > 24 {
+            customRow
+            if FastingPlan(hours: currentHours).isProlonged {
+                Text("Fasts longer than 3 days should be done with medical supervision. Drink water, keep electrolytes up, and stop right away if you feel dizzy, faint or unwell.")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(Theme.warn)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if FastingPlan(hours: currentHours).isExtended {
                 Text("Extended fasts aren't for everyone. Drink water, keep electrolytes up, and stop if you feel dizzy or unwell. Talk to your doctor first if you have a medical condition.")
                     .font(.caption2).foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,17 +285,7 @@ struct FastingView: View {
     func planRow(_ plans: [FastingPlan]) -> some View {
         HStack(spacing: 8) {
             ForEach(plans) { plan in
-                Button {
-                    planHours = plan.hours
-                    Preferences.fastingPlanHours = plan.hours
-                    if session != nil {
-                        if let s = try? FastingService.updateTarget(minutes: plan.targetMinutes) {
-                            session = s
-                            Task { await FastingReminderSync.replan(for: s) }
-                        }
-                    }
-                    DriftPlatform.uiRefreshKick?()
-                } label: {
+                Button { setPlan(hours: plan.hours) } label: {
                     Text(plan.name)
                         .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
@@ -299,8 +298,56 @@ struct FastingView: View {
         }
     }
 
-    func isSelected(_ plan: FastingPlan) -> Bool {
-        (session.map { $0.targetMinutes / 60 } ?? planHours) == plan.hours
+    func isSelected(_ plan: FastingPlan) -> Bool { currentHours == plan.hours }
+
+    /// The plan in effect: the running fast's target, else the chosen plan.
+    var currentHours: Int { session.map { $0.targetMinutes / 60 } ?? planHours }
+
+    /// Longer than the presets: half-day steps up to 7 days.
+    var customRow: some View {
+        let isCustom = !FastingPlan.presets.contains { $0.hours == currentHours }
+        return HStack(spacing: 10) {
+            Text("Custom").font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+            Spacer()
+            stepButton("−", by: -FastingPlan.customStepHours)
+            Text(customLabel(currentHours))
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(isCustom ? Theme.textPrimary : Theme.textTertiary)
+                .frame(minWidth: 64)
+            stepButton("+", by: FastingPlan.customStepHours)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(isCustom ? Theme.accentSoft : Theme.pillBackground.opacity(0.5),
+                    in: Capsule())
+    }
+
+    /// "96h · 4 days" for whole days past a day, else just "30h".
+    func customLabel(_ hours: Int) -> String {
+        hours > 24 && hours % 24 == 0 ? "\(hours)h · \(hours / 24)d" : "\(hours)h"
+    }
+
+    func stepButton(_ label: String, by delta: Int) -> some View {
+        Button {
+            let next = FastingPlan.stepped(from: currentHours, by: delta)
+            setPlan(hours: next)
+        } label: {
+            Text(label)
+                .font(.headline)
+                .frame(width: 36, height: 32)
+                .background(Theme.cardBackground, in: Circle())
+                .foregroundStyle(Theme.textPrimary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    func setPlan(hours: Int) {
+        planHours = hours
+        Preferences.fastingPlanHours = hours
+        if session != nil, let s = try? FastingService.updateTarget(minutes: hours * 60) {
+            session = s
+            Task { await FastingReminderSync.replan(for: s) }
+        }
+        DriftPlatform.uiRefreshKick?()
     }
 
     var idleControls: some View {
@@ -328,13 +375,13 @@ struct FastingView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("STARTED").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
-                        Text(DateFormatters.shortTime.string(from: s.startDate))
+                        Text(Self.dayTimeLabel(s.startDate, now: now))
                             .font(.headline).foregroundStyle(Theme.textPrimary)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("GOAL").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
-                        Text(DateFormatters.shortTime.string(from: s.goalDate))
+                        Text(Self.dayTimeLabel(s.goalDate, now: now))
                             .font(.headline).foregroundStyle(Theme.textPrimary)
                     }
                 }
@@ -367,6 +414,23 @@ struct FastingView: View {
         }
         .card()
     }
+
+    /// "10:37 AM" when it's today; "Thu 10:37 PM" when it isn't — a 72h
+    /// fast's goal (or last night's start) otherwise read as "today".
+    static func dayTimeLabel(_ date: Date, now: Date) -> String {
+        if Calendar.current.isDate(date, inSameDayAs: now) {
+            return DateFormatters.shortTime.string(from: date)
+        }
+        return weekdayTime.string(from: date)
+    }
+
+    /// Pinned to the local zone: an unpinned DateFormatter is UTC on Android.
+    static let weekdayTime: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEE h:mm a"
+        f.timeZone = TimeZone.current
+        return f
+    }()
 
     func shiftButton(_ label: String, by seconds: TimeInterval) -> some View {
         Button {
@@ -486,5 +550,125 @@ struct FastingView: View {
         confirmingDiscard = false
         if let current { Task { await FastingReminderSync.clear(for: current) } }
         reload()
+    }
+}
+
+
+/// The "what's happening in my body" graphic: a vertical track of fasting
+/// stages, each with a badge, its hour mark and a plain-language note. The
+/// track fills as you go; the current stage is highlighted ("You're here")
+/// and the goal is pinned where it falls. Shown idle too, so people can read
+/// what a plan will take them through before they start.
+struct FastingTimeline: View {
+    /// nil = not fasting (preview of the chosen plan).
+    let elapsed: TimeInterval?
+    let targetHours: Int
+
+    struct Row: Identifiable {
+        let id: String
+        let hour: Int
+        let stage: FastingStage?   // nil = the goal marker
+    }
+
+    /// Stages up to the goal, the goal itself (where it falls between
+    /// stages), and one stage past it as a teaser.
+    var rows: [Row] {
+        let horizon = max(targetHours, Int((elapsed ?? 0) / 3600))
+        var out: [Row] = []
+        var shownBeyond = false
+        for st in FastingStage.all {
+            if st.startHour > horizon {
+                if shownBeyond { break }
+                shownBeyond = true
+            }
+            out.append(Row(id: "s\(st.startHour)", hour: st.startHour, stage: st))
+        }
+        if !FastingStage.all.contains(where: { $0.startHour == targetHours }) {
+            out.append(Row(id: "goal", hour: targetHours, stage: nil))
+        }
+        return out.sorted { $0.hour == $1.hour ? $0.stage != nil : $0.hour < $1.hour }
+    }
+
+    var currentStageHour: Int? {
+        elapsed.map { FastingStage.at(elapsed: $0).startHour }
+    }
+
+    func reached(_ hour: Int) -> Bool { (elapsed ?? -1) >= Double(hour) * 3600 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("WHAT'S HAPPENING").sectionHeading()
+                .padding(.bottom, 12)
+            let all = rows
+            ForEach(Array(all.enumerated()), id: \.element.id) { index, row in
+                rowView(row, isLast: index == all.count - 1, nextHour: index + 1 < all.count ? all[index + 1].hour : nil)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    func rowView(_ row: Row, isLast: Bool, nextHour: Int?) -> some View {
+        let isGoalHour = row.hour == targetHours
+        let isCurrent = row.stage != nil && row.hour == currentStageHour
+        let beyondGoal = row.hour > targetHours
+        let done = reached(row.hour)
+        // The connector below this row fills once the NEXT row is reached.
+        let segmentDone = nextHour.map(reached) ?? false
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle()
+                        .fill(done ? (row.stage == nil ? Theme.deficit : Theme.chartTrend).opacity(0.18) : Theme.pillBackground)
+                    Circle()
+                        .stroke(isCurrent ? Theme.chartTrend : (isGoalHour ? Theme.deficit : Color.clear), lineWidth: 2)
+                    Text(row.stage?.emoji ?? "🎯").font(.system(size: 17))
+                }
+                .frame(width: 38, height: 38)
+                if !isLast {
+                    Rectangle()
+                        .fill(segmentDone ? Theme.chartTrend : Theme.pillBackground)
+                        .frame(width: 3)
+                        .frame(minHeight: 22)
+                        .frame(maxHeight: .infinity)
+                }
+            }
+            .frame(width: 38)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(row.hour == 0 ? "Start" : "\(row.hour)h")
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(Theme.textTertiary)
+                    if isCurrent {
+                        tag("You're here", Theme.chartTrend)
+                    }
+                    if isGoalHour {
+                        tag(done ? "Goal ✓" : "Your goal", Theme.deficit)
+                    } else if beyondGoal && row.stage != nil {
+                        tag("Beyond your goal", Theme.textTertiary)
+                    }
+                }
+                Text(row.stage?.title ?? "Goal — \(FastingPlan(hours: targetHours).name)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(beyondGoal ? Theme.textSecondary : Theme.textPrimary)
+                if let detail = row.stage?.detail {
+                    Text(detail)
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, isLast ? 0 : 14)
+            Spacer(minLength: 0)
+        }
+        .opacity(beyondGoal && !done ? 0.75 : 1)
+    }
+
+    func tag(_ text: String, _ color: Color) -> some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(color.opacity(0.14), in: Capsule())
+            .foregroundStyle(color)
     }
 }
