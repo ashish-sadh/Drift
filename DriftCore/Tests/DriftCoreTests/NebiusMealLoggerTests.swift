@@ -81,4 +81,36 @@ final class NebiusMealLoggerTests: XCTestCase {
         let s = "prefix {\"a\":{\"b\":1}} suffix"
         XCTAssertEqual(CloudExtractionPolicy.extractJSONObject(s), "{\"a\":{\"b\":1}}")
     }
+
+    // MARK: - Correction conversation (field 2026-11-30)
+
+    /// The refine turn must show the model the CURRENT list (with hand edits),
+    /// the original text, the earlier corrections and the new one.
+    func testRefineMessageCarriesTheWholeConversation() {
+        let roti = PhotoLogItem(name: "Roti", grams: 80, calories: 240, proteinG: 8, carbsG: 44,
+                                fatG: 3, fiberG: 6, confidence: .medium,
+                                servingUnit: "piece", servingAmount: 2)
+        let dal = PhotoLogItem(name: "Dal", grams: 144, calories: 144, proteinG: 8.6, carbsG: 23,
+                               fatG: 1, fiberG: 5.8, confidence: .medium)
+        let msg = NebiusMealLogger.refineMessage(
+            original: "2 rotis and dal", current: [roti, dal],
+            previousCorrections: ["dal was a small bowl"], correction: "it was 3 rotis")
+        XCTAssertTrue(msg.contains("Original description: 2 rotis and dal"))
+        XCTAssertTrue(msg.contains("- Roti: 2 piece, 80g, 240 kcal"))
+        XCTAssertTrue(msg.contains("- Dal: 144g, 144 kcal, P 8.6g"))
+        XCTAssertTrue(msg.contains("Earlier corrections (already applied):\n- dal was a small bowl"))
+        XCTAssertTrue(msg.hasSuffix("New correction: it was 3 rotis\n\nReturn the complete corrected list."))
+    }
+
+    func testRefineMessageWithoutHistoryOmitsTheSection() {
+        let msg = NebiusMealLogger.refineMessage(original: "poha", current: [],
+                                                 previousCorrections: [], correction: "add chai")
+        XCTAssertFalse(msg.contains("Earlier corrections"))
+        XCTAssertTrue(msg.contains("Current list:\n(empty)"))
+    }
+
+    @MainActor func testRefinePromptKeepsTheJSONContractAndCorrectionRules() {
+        XCTAssertTrue(NebiusMealLogger.refineSystemPrompt.hasPrefix(NebiusMealLogger.systemPrompt))
+        XCTAssertTrue(NebiusMealLogger.refineSystemPrompt.contains("COMPLETE updated list"))
+    }
 }

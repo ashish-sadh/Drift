@@ -502,3 +502,51 @@ private func sampleItem(name: String = "dal",
     item.rescale()
     #expect(abs(item.proteinG - 24) < 1e-6)
 }
+
+/// The correction conversation sends rows back to the model; a hand-edited
+/// count must survive the round trip (field 2026-11-30).
+@Test func asPhotoLogItemRoundTripsHandEdits() {
+    var row = PhotoLogEditableItem(from: PhotoLogItem(
+        name: "Roti", grams: 80, calories: 240, proteinG: 8, carbsG: 44, fatG: 3, fiberG: 6,
+        confidence: .medium, servingUnit: "piece", servingAmount: 2))
+    row.setAmount(3)
+    let wire = row.asPhotoLogItem
+    #expect(wire.servingUnit == "piece")
+    #expect(wire.servingAmount == 3)
+    #expect(abs(wire.calories - 360) < 0.5)
+    let back = PhotoLogEditableItem(from: wire)
+    #expect(back.servingUnit == .pieces)
+    #expect(abs(back.calories - 360) < 0.5)
+}
+
+/// The chat / Android review's −/+ buttons: changing the count rescales
+/// calories and macros (field 2026-11-30: "changing pieces… assumes the same
+/// calories").
+@Test func scaledToAmountRescalesEverything() {
+    let roti = PhotoLogItem(name: "Roti", grams: 80, calories: 240, proteinG: 8, carbsG: 44,
+                            fatG: 3, fiberG: 6, confidence: .medium,
+                            servingUnit: "piece", servingAmount: 2)
+    let four = roti.scaled(toAmount: 4)
+    #expect(four.servingAmount == 4)
+    #expect(four.calories == 480 && four.grams == 160 && four.proteinG == 16)
+    #expect(roti.countStep == 1)
+    #expect(roti.scaled(toAmount: 0).servingAmount == 1)      // floor: one step
+
+    let dal = PhotoLogItem(name: "Dal", grams: 150, calories: 150, proteinG: 9, carbsG: 24,
+                           fatG: 2, confidence: .medium)      // no stated count
+    #expect(dal.countStep == 0.5)
+    #expect(dal.scaled(toAmount: 1.5).calories == 225)
+}
+
+/// Coach-resolved "2 rotis" must open in the review as 2 pieces, not grams.
+@Test func recipeItemPortionCarriesTheCount() {
+    #expect(PhotoLogItem.portion(from: "2 piece")! == (2, "piece"))
+    #expect(PhotoLogItem.portion(from: "0.7 cup")! == (0.7, "cup"))
+    #expect(PhotoLogItem.portion(from: "1 serving") == nil)
+    #expect(PhotoLogItem.portion(from: "70g") == nil)
+    let roti = RecipeItem(name: "Roti", portionText: "2 piece", calories: 212, proteinG: 7.2,
+                          carbsG: 43.6, fatG: 2, fiberG: 5.4, servingSizeG: 70)
+    let item = PhotoLogItem(from: roti)
+    #expect(item.servingAmount == 2 && item.servingUnit == "piece")
+    #expect(PhotoLogEditableItem(from: item).servingUnit == .pieces)
+}

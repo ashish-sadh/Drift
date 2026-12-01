@@ -260,6 +260,17 @@ public struct PhotoLogEditableItem: Identifiable, Equatable, Sendable {
         macrosManuallyEdited = false
     }
 
+    /// This row as the user has it now — hand edits included — in the plain
+    /// wire shape. Feeds the AI correction conversation, which must refine
+    /// what the user is LOOKING AT, not the first parse.
+    public var asPhotoLogItem: PhotoLogItem {
+        PhotoLogItem(name: name, grams: grams, calories: calories,
+                     proteinG: proteinG, carbsG: carbsG, fatG: fatG, fiberG: fiberG,
+                     confidence: confidence, servingUnit: servingUnit.label,
+                     servingAmount: servingAmount,
+                     ingredients: ingredients.isEmpty ? nil : ingredients)
+    }
+
     /// Empty item the user creates when they tap "Add item" in the review
     /// sheet — the model missed something and they want to fill it in by
     /// hand. Defaults to 100 g / zero macros; per-gram rates stay at zero

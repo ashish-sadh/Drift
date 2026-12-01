@@ -126,6 +126,31 @@ public extension PhotoLogItem {
             + " F \(fatG.rounded().safeInt)"
     }
 
+    /// Step for the review's −/+ count buttons: whole pieces for countable
+    /// units, half steps for everything else.
+    public var countStep: Double {
+        let unit = PhotoLogServingUnit.parse(servingUnit)
+        return unit == .pieces || unit == .slices ? 1 : 0.5
+    }
+
+    /// This item at a new count (3 rotis → 4), grams and every macro scaled in
+    /// proportion. Items with no stated count are treated as 1 serving. Never
+    /// below one step — remove the row instead of scaling to zero.
+    public func scaled(toAmount newAmount: Double) -> PhotoLogItem {
+        let current = (servingAmount ?? 0) > 0 ? servingAmount! : 1
+        let target = max(newAmount, countStep)
+        let k = target / current
+        var out = self
+        out.grams = grams * k
+        out.calories = calories * k
+        out.proteinG = proteinG * k
+        out.carbsG = carbsG * k
+        out.fatG = fatG * k
+        out.fiberG = fiberG * k
+        out.servingAmount = target
+        return out
+    }
+
     /// Compact per-item line for AI-surface telemetry. Rounds like
     /// `reviewSummary` so a recorded turn agrees with what the user actually
     /// saw, which is the point of having it when debugging fallback rates.
@@ -141,6 +166,10 @@ public extension PhotoLogItem {
     /// `resolveRecipeItem` already scales a RecipeItem's macros to the stated
     /// portion — passing them through unchanged is deliberate, NOT an omission.
     init(from item: RecipeItem) {
+        // Carry the count the coach resolved ("2 piece", "0.7 cup") so the
+        // review edits ROTIS, not grams — without it "2 rotis" opened as
+        // "70 g" and the count was unreachable (field 2026-11-30).
+        let portion = Self.portion(from: item.portionText)
         self.init(
             name: item.name,
             grams: item.servingSizeG,
@@ -149,7 +178,20 @@ public extension PhotoLogItem {
             carbsG: item.carbsG,
             fatG: item.fatG,
             fiberG: item.fiberG,
-            confidence: .medium)
+            confidence: .medium,
+            servingUnit: portion?.unit,
+            servingAmount: portion?.amount)
+    }
+
+    /// Pure: "2 piece" → (2, "piece"), "0.7 cup" → (0.7, "cup"); nil for a
+    /// unit the review can't edit by count ("1 serving", "70g", junk).
+    static func portion(from text: String) -> (amount: Double, unit: String)? {
+        let parts = text.trimmingCharacters(in: .whitespaces)
+            .split(separator: " ", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let n = Double(parts[0]), n > 0,
+              let unit = PhotoLogServingUnit.parse(parts[1]),
+              unit != .grams else { return nil }
+        return (n, parts[1].lowercased())
     }
 }
 

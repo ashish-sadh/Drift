@@ -12,12 +12,20 @@ struct MealReviewSheet: View {
     private let notes: String?
     private let foodLog: FoodLogViewModel
     private let onLogged: () -> Void
+    /// What the user typed/said — enables the "Fix it with AI" conversation.
+    private let originalDescription: String?
+    /// Meal slot the caller already knows ("…for dinner").
+    private let initialMealType: MealType?
 
     init(items: [PhotoLogItem],
          confidence: Confidence = .medium,
          notes: String? = nil,
+         originalDescription: String? = nil,
+         initialMealType: MealType? = nil,
          foodLog: FoodLogViewModel,
          onLogged: @escaping () -> Void) {
+        self.originalDescription = originalDescription
+        self.initialMealType = initialMealType
         _items = State(initialValue: items.map { PhotoLogEditableItem(from: $0) })
         self.confidence = confidence
         self.notes = notes
@@ -33,7 +41,9 @@ struct MealReviewSheet: View {
             photo: nil,            // no photo: per-item AI-correction row hides itself
             foodLog: foodLog,
             onLogged: onLogged,
-            onRetake: {}           // nothing to retake on a text/voice meal
+            onRetake: {},          // nothing to retake on a text/voice meal
+            originalDescription: originalDescription,
+            initialMealType: initialMealType
         )
     }
 }

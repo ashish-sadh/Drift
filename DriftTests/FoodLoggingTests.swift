@@ -4350,3 +4350,10 @@ private final class KickCounter {
     #expect(EditFoodEntrySheet.formatMacro(0.6) == "0.6")          // small fat isn't zeroed
     #expect(EditFoodEntrySheet.formatMacro(119.6, wholeNumber: true) == "120")
 }
+
+@Test func describeRowAmountLabel() {
+    #expect(DescribeMealSheet.amountLabel(3, unit: "piece") == "3 piece")
+    #expect(DescribeMealSheet.amountLabel(1.5, unit: "cup") == "1.5 cup")
+    #expect(DescribeMealSheet.amountLabel(1, unit: nil) == "1×")
+    #expect(DescribeMealSheet.amountLabel(2, unit: "g") == "2×")
+}

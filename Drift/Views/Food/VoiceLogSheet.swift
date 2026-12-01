@@ -64,6 +64,7 @@ struct VoiceLogSheet: View {
                 // items, then log. #food-logging-reuse
                 MealReviewSheet(
                     items: viewModel.reviewItems,
+                    originalDescription: viewModel.lastDescription,
                     foodLog: viewModel.foodLog,
                     onLogged: {
                         NotificationCenter.default.post(
@@ -336,6 +337,9 @@ final class VoiceLogViewModel {
     var transcript: String = ""
     /// Parsed food items shown in the editable review sheet (Snap's surface).
     var reviewItems: [PhotoLogItem] = []
+    /// The text the meal was described with — seeds the review's
+    /// "Fix it with AI" correction conversation.
+    var lastDescription: String? = nil
 
     private let speech = SpeechRecognitionService.shared
     /// Shared with `MealReviewSheet` so its logged entries + meal-type
@@ -402,6 +406,7 @@ final class VoiceLogViewModel {
             return
         }
         phase = .parsing
+        lastDescription = text
 
         // 1. Drift Coach cloud model (same model as chat) — best macros, handles
         //    Indian portions + multi-item utterances. Returns nil when no key /

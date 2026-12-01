@@ -54,6 +54,9 @@ final class AIChatViewModel {
     // typealias, so the qualified name doesn't resolve on Android (#1066).
     var pendingRecipeItems: [RecipeItem] = []
     var pendingRecipeName = ""
+    /// What the user actually said for this meal — seeds the review's
+    /// "Fix it with AI" correction conversation.
+    var pendingRecipeSourceText = ""
     var showingBarcodeScanner = false
     var showingManualFoodEntry = false
     var pendingManualFoodEntry: ManualFoodPrefill? = nil

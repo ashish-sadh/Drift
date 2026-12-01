@@ -200,10 +200,21 @@ struct AIChatView: View {
         .sheet(isPresented: $vm.showingRecipeBuilder, onDismiss: {
             vm.pendingRecipeItems = []
             vm.pendingRecipeName = ""
+            vm.pendingRecipeSourceText = ""
         }) {
-            QuickAddView(viewModel: FoodLogViewModel(),
-                         initialItems: vm.pendingRecipeItems,
-                         initialName: vm.pendingRecipeName)
+            // The editable review (per-row amounts rescale macros) + the
+            // "Fix it with AI" conversation, seeded with what the user said.
+            // Was QuickAddView ("Build a Meal"), whose rows could only be
+            // removed — no way to change "2 rotis" to 3 (field 2026-11-30).
+            MealReviewSheet(
+                items: vm.pendingRecipeItems.map { PhotoLogItem(from: $0) },
+                originalDescription: vm.pendingRecipeSourceText.isEmpty ? nil : vm.pendingRecipeSourceText,
+                initialMealType: MealType(rawValue: vm.pendingRecipeName.lowercased()),
+                foodLog: FoodLogViewModel(),
+                onLogged: {
+                    vm.showingRecipeBuilder = false
+                    vm.mealLogRevision += 1
+                })
         }
         .sheet(isPresented: $vm.showingManualFoodEntry, onDismiss: {
             vm.pendingManualFoodEntry = nil

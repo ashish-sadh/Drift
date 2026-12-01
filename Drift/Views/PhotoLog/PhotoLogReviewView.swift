@@ -18,7 +18,18 @@ struct PhotoLogReviewView: View {
     let foodLog: FoodLogViewModel
     let onLogged: () -> Void
     let onRetake: () -> Void
+    /// The text the user described the meal with. Non-nil turns on the
+    /// "Fix it with AI" correction conversation (text/voice meals; a photo
+    /// meal keeps its per-item photo corrector).
+    var originalDescription: String? = nil
+    /// Caller-known meal slot wins over the time-of-day guess.
+    var initialMealType: MealType? = nil
     @Environment(\.dismiss) private var dismiss
+
+    @State private var refineText = ""
+    @State private var corrections: [String] = []
+    @State private var refining = false
+    @State private var refineError: String? = nil
 
     @State private var mealType: MealType = .snack
     @State private var mealTypeResolved = false
@@ -60,6 +71,7 @@ struct PhotoLogReviewView: View {
             }
             List {
                 overallSection
+                if originalDescription != nil { refineSection }
                 itemsSection
                 if let notes, !notes.isEmpty {
                     Section {
@@ -93,6 +105,78 @@ struct PhotoLogReviewView: View {
                     .foregroundStyle(Theme.textSecondary)
             }
         }
+    }
+
+    // MARK: - Correction conversation
+
+    /// "Fix it with AI": plain-language corrections applied to the WHOLE list,
+    /// as many rounds as it takes ("it was 3 rotis" → "dal was a small bowl" →
+    /// "add raita"). Each round sends the list as it stands, hand edits
+    /// included. Field 2026-11-30: "Log with AI needs a correction
+    /// conversation… when I want to refine it further".
+    private var refineSection: some View {
+        Section {
+            ForEach(Array(corrections.enumerated()), id: \.offset) { _, c in
+                Label(c, systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            HStack(spacing: 8) {
+                TextField(corrections.isEmpty ? "e.g. it was 3 rotis, dal was a small bowl"
+                                              : "Anything else to change?",
+                          text: $refineText, axis: .vertical)
+                    .font(.subheadline)
+                    .lineLimit(1...3)
+                    .submitLabel(.send)
+                    .onSubmit { Task { await refine() } }
+                    .disabled(refining)
+                if refining {
+                    ProgressView()
+                } else {
+                    Button { Task { await refine() } } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(refineText.trimmingCharacters(in: .whitespaces).isEmpty
+                                             ? Theme.textTertiary : Theme.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(refineText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("refine-meal-send")
+                }
+            }
+            if let refineError {
+                Text(refineError).font(.caption).foregroundStyle(Theme.surplus)
+            }
+        } header: {
+            Text("Fix it with AI")
+        } footer: {
+            Text("Say what's off in your own words — counts, sizes, add or remove items, how it was cooked. Keep going until it's right.")
+                .font(.caption2)
+        }
+    }
+
+    private func refine() async {
+        let fix = refineText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !fix.isEmpty, !refining, let original = originalDescription else { return }
+        refining = true
+        refineError = nil
+        defer { refining = false }
+        // Only what the user still has checked — an unchecked row means
+        // "I didn't eat that", and the model shouldn't resurrect it.
+        let current = items.filter(\.selected).map(\.asPhotoLogItem)
+        guard let resp = await NebiusMealLogger.refine(original: original, current: current,
+                                                        previousCorrections: corrections,
+                                                        correction: fix) else {
+            refineError = "Couldn't reach Drift's AI. Edit the rows directly, or try again."
+            return
+        }
+        guard !resp.items.isEmpty else {
+            refineError = "That would remove everything — uncheck items instead."
+            return
+        }
+        items = resp.items.map { PhotoLogEditableItem(from: $0) }
+        corrections.append(fix)
+        refineText = ""
     }
 
     private var itemsSection: some View {
@@ -245,7 +329,7 @@ struct PhotoLogReviewView: View {
     /// clobber a user-picked meal on subsequent body refreshes.
     private func resolveDefaultMealType() {
         guard !mealTypeResolved else { return }
-        mealType = MealType.resolve(now: Date(), recentEntries: foodLog.todayEntries)
+        mealType = initialMealType ?? MealType.resolve(now: Date(), recentEntries: foodLog.todayEntries)
         mealTypeResolved = true
     }
 

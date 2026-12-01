@@ -51,6 +51,10 @@ struct DescribeMealSheet: View {
     /// wrote a second identical diary row. Reset in `onAppear` (#1106) or Fuse
     /// resurrects it `true` and the next log turn is permanently inert.
     @State var didLog = false
+    /// What the meal was described as — the anchor for "Fix it with AI".
+    @State var originalText = ""
+    /// Corrections already applied this session, oldest first.
+    @State var corrections: [String] = []
 
     enum Phase: Equatable {
         case input, parsing, reviewing
@@ -95,6 +99,8 @@ struct DescribeMealSheet: View {
                 items = []
                 logTime = Date()
                 didLog = false
+                originalText = ""
+                corrections = []
                 if let seeded = initialItems, !seeded.isEmpty {
                     // Coach already resolved these — land straight in the review.
                     enterReview(seeded, mealType: initialMealType)
@@ -161,6 +167,8 @@ struct DescribeMealSheet: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 10) {
+                    // Plain-language corrections, as many rounds as it takes.
+                    MealRefineBar(corrections: corrections) { fix in await refine(fix) }
                     ForEach(items.indices, id: \.self) { i in
                         reviewRow(items[i], index: i)
                     }
@@ -199,6 +207,10 @@ struct DescribeMealSheet: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             Spacer()
+            // −/+ rescale calories + macros with the count (field 2026-11-30:
+            // "changing pieces… assumes the same calories"). Read-only rows
+            // before — there was no way to change a count here at all.
+            countStepper(item, index: index)
             Button {
                 items.remove(at: index)
             } label: {
@@ -210,6 +222,61 @@ struct DescribeMealSheet: View {
         }
         .padding(12)
         .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+    }
+
+    func countStepper(_ item: PhotoLogItem, index: Int) -> some View {
+        let amount = (item.servingAmount ?? 0) > 0 ? item.servingAmount! : 1
+        return HStack(spacing: 6) {
+            stepButton("−", enabled: amount > item.countStep) {
+                items[index] = item.scaled(toAmount: amount - item.countStep)
+            }
+            Text(Self.amountLabel(amount, unit: item.servingUnit))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Theme.textPrimary)
+                .frame(minWidth: 44)
+            stepButton("+", enabled: true) {
+                items[index] = item.scaled(toAmount: amount + item.countStep)
+            }
+        }
+    }
+
+    func stepButton(_ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            DriftPlatform.uiRefreshKick?()
+        } label: {
+            Text(label)
+                .font(.headline)
+                .frame(width: 30, height: 30)
+                .background(Theme.pillBackground, in: Circle())
+                .foregroundStyle(enabled ? Theme.textPrimary : Theme.textTertiary)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    /// "3 piece" / "1.5 cup" / "1×" when the model gave no unit.
+    static func amountLabel(_ amount: Double, unit: String?) -> String {
+        let n = amount == amount.rounded() ? String(Int(amount)) : String(format: "%.1f", amount)
+        guard let u = unit, !u.isEmpty, u != "g", u != "grams" else { return "\(n)×" }
+        return "\(n) \(u)"
+    }
+
+    /// One correction round: the model re-works the whole list from the
+    /// original text, the list as it stands, and every earlier correction.
+    /// Returns an error message for the bar, or nil on success.
+    func refine(_ fix: String) async -> String? {
+        let original = originalText.isEmpty ? items.map(\.name).joined(separator: ", ") : originalText
+        guard let resp = await NebiusMealLogger.refine(original: original, current: items,
+                                                        previousCorrections: corrections,
+                                                        correction: fix) else {
+            return "Couldn't reach Drift's AI — try again, or use − / + on the rows."
+        }
+        guard !resp.items.isEmpty else { return "That would remove everything — use ✕ on the rows instead." }
+        items = resp.items
+        corrections.append(fix)
+        DriftPlatform.uiRefreshKick?()
+        return nil
     }
 
     // MARK: - Error
@@ -241,6 +308,7 @@ struct DescribeMealSheet: View {
         phase = .parsing
         let started = Date()
 
+        originalText = trimmed
         // Top rung: the coach cloud model — full macros, Indian-portion aware.
         if let resp = await NebiusMealLogger.parse(trimmed), !resp.items.isEmpty {
             recordTurn(query: trimmed, items: resp.items, outcome: "success", started: started)
@@ -370,5 +438,73 @@ struct MealDraftField: View {
             .textFieldStyle(.roundedBorder)
             .autocorrectionDisabled()
         #endif
+    }
+}
+
+/// "Fix it with AI" for the Describe review. Its own struct so its TextField
+/// isn't a second field in DescribeMealSheet's scope (SkipUI binds only the
+/// first) — and non-private so Fuse can bridge it.
+struct MealRefineBar: View {
+    let corrections: [String]
+    /// Runs one round; returns an error message, or nil on success.
+    let onRefine: (String) async -> String?
+
+    @State var text = ""
+    @State var working = false
+    @State var error: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("FIX IT WITH AI").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+            ForEach(Array(corrections.enumerated()), id: \.offset) { _, c in
+                Text("✓ \(c)").font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+            HStack(spacing: 8) {
+                TextField(corrections.isEmpty ? "e.g. it was 3 rotis, dal was a small bowl" : "Anything else to change?",
+                          text: $text)
+                    .font(.subheadline)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { send() }
+                    .disabled(working)
+                if working {
+                    ProgressView()
+                } else {
+                    Button { send() } label: {
+                        let tint = text.trimmingCharacters(in: .whitespaces).isEmpty ? Theme.textTertiary : Theme.accent
+                        #if os(Android)
+                        // No Material arrow-circle; same drawn glyph as Coach (#1210).
+                        SendUpShape().fill(tint).frame(width: 26, height: 26)
+                        #else
+                        Image(systemName: sym("arrow.up.circle.fill"))
+                            .font(.title2)
+                            .foregroundStyle(tint)
+                        #endif
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("describe-refine-send")
+                }
+            }
+            if let error {
+                Text(error).font(.caption).foregroundStyle(Theme.surplus)
+            }
+        }
+        .padding(12)
+        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+    }
+
+    func send() {
+        let fix = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !fix.isEmpty, !working else { return }
+        working = true
+        error = nil
+        DriftPlatform.uiRefreshKick?()
+        Task {
+            let problem = await onRefine(fix)
+            working = false
+            error = problem
+            if problem == nil { text = "" }
+            DriftPlatform.uiRefreshKick?()
+        }
     }
 }

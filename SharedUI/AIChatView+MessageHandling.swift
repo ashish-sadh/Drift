@@ -198,6 +198,7 @@ extension AIChatViewModel {
                 messages[statusIdx] = ChatMessage(role: .assistant, text: msg)
                 pendingRecipeItems = recipeItems
                 pendingRecipeName = mealName.capitalized
+                pendingRecipeSourceText = text
                 showingRecipeBuilder = true
             }
         }
@@ -1859,6 +1860,7 @@ extension AIChatViewModel {
                         }
                         pendingRecipeItems = resolved
                         pendingRecipeName = mealName ?? currentMealType.rawValue
+                        pendingRecipeSourceText = text
                         showingRecipeBuilder = true
                     case .openWorkout(let templateName):
                         if let templates = try? WorkoutService.fetchTemplates(),

@@ -53,6 +53,66 @@ public enum NebiusMealLogger {
         }
     }
 
+    // MARK: - Correction conversation
+
+    /// Re-work the WHOLE meal from a plain-language correction — "it was 3
+    /// rotis", "dal was a small bowl", "add raita", "no ghee". Multi-turn: the
+    /// model sees the original description, the list as it stands now (incl.
+    /// any hand edits), every earlier correction, and the new one, and returns
+    /// the complete corrected list. Same JSON shape + decoder as `parse`.
+    /// nil = cloud unavailable / nothing decodable (caller keeps the list).
+    /// Field 2026-11-30: "Log with AI needs a correction conversation".
+    public static func refine(original: String, current: [PhotoLogItem],
+                              previousCorrections: [String],
+                              correction: String) async -> PhotoLogResponse? {
+        let fix = correction.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !fix.isEmpty else { return nil }
+        guard CoachCloud.isConfigured, Preferences.coachCloudFoodParseEnabled else { return nil }
+        CoachCloud.install()
+        let message = refineMessage(original: original, current: current,
+                                    previousCorrections: previousCorrections, correction: fix)
+        return await CloudExtractionPolicy.withRetry {
+            let raw = await LocalAIService.shared.respondDirect(
+                systemPrompt: refineSystemPrompt, message: message,
+                maxTokens: CloudExtractionPolicy.textMaxTokens,
+                temperature: CloudExtractionPolicy.temperature)
+            return decode(raw)
+        }
+    }
+
+    static let refineSystemPrompt = systemPrompt + """
+
+    You are CORRECTING an existing meal log. Apply the user's correction to the current list and return the COMPLETE updated list (every item, changed or not) in the same JSON shape.
+    - Change only what the correction asks for; keep every other item exactly as given (same name, grams and macros).
+    - A count change ("it was 3 rotis") rescales that item's grams and macros to the new count.
+    - A size word ("small bowl", "half", "a big plate") resizes that item's portion and macros.
+    - "add X" appends an item; "no X" / "remove X" / "didn't have X" drops it; "X instead of Y" replaces Y.
+    - A cooking/ingredient change ("with ghee", "no oil", "made with milk") re-estimates that item's macros.
+    """
+
+    /// Pure: the user message for a refine turn. Tier-0 tested — the model
+    /// must see the original text, the CURRENT list (with the user's hand
+    /// edits, not the first parse), the correction history and the new ask.
+    nonisolated static func refineMessage(original: String, current: [PhotoLogItem],
+                                          previousCorrections: [String],
+                                          correction: String) -> String {
+        let rows = current.map { i -> String in
+            let amount = i.servingAmount.map { a in " \(fmt(a)) \(i.servingUnit ?? "serving")," } ?? ""
+            return "- \(i.name):\(amount) \(fmt(i.grams))g, \(fmt(i.calories)) kcal, P \(fmt(i.proteinG))g, C \(fmt(i.carbsG))g, F \(fmt(i.fatG))g, fiber \(fmt(i.fiberG))g"
+        }.joined(separator: "\n")
+        var out = "Original description: \(original)\n\nCurrent list:\n\(rows.isEmpty ? "(empty)" : rows)"
+        if !previousCorrections.isEmpty {
+            out += "\n\nEarlier corrections (already applied):\n"
+                + previousCorrections.map { "- \($0)" }.joined(separator: "\n")
+        }
+        out += "\n\nNew correction: \(correction)\n\nReturn the complete corrected list."
+        return out
+    }
+
+    nonisolated private static func fmt(_ v: Double) -> String {
+        v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+    }
+
     /// Extract + decode the first top-level JSON object from the model's reply.
     /// Pure (no I/O) so it's unit-testable.
     ///
