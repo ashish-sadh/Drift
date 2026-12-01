@@ -51,7 +51,7 @@ struct PhotoLogCaptureView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    CloseButton { dismiss() }
                 }
             }
             .sheet(isPresented: $showingSettings) {

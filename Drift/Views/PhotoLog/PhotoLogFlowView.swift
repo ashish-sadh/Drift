@@ -58,7 +58,7 @@ struct PhotoLogFlowView: View {
             .background(Theme.background)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    CloseButton {
                         analysisTask?.cancel()
                         dismiss()
                     }
@@ -119,7 +119,7 @@ struct PhotoLogFlowView: View {
             .background(Theme.background)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    CloseButton { dismiss() }
                 }
             }
         }
@@ -149,7 +149,7 @@ struct PhotoLogFlowView: View {
             .background(Theme.background)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    CloseButton { dismiss() }
                 }
             }
         }

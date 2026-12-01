@@ -603,7 +603,7 @@ struct DEXAEntryView: View {
             }
             .navigationTitle("Add DEXA Scan").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Save") { save(); onSave(); dismiss() } }
             }
         }

@@ -6,6 +6,7 @@ If you're editing this file: add a single line at the top of "Recently sedimente
 
 ## Recently sedimented
 
+- 2026-12-01 — Tenet 15 extended: top-bar Cancel → `CloseButton` (iOS 26 system ✕) app-wide, after "even cancel button like this" on Photo Log.
 - 2026-12-01 — Tenet 15 (modern, gesture-first UI) added. Operator on the Fasting sheet's iOS 26 "Done" pill: "that looks so primitive… sliding down should work". Done-only sheets swept to swipe-down + grab handle.
 
 ## Core tenets
@@ -23,7 +24,7 @@ If you're editing this file: add a single line at the top of "Recently sedimente
 11. **Engine-without-surface is half-shipped.** Always pair engine PR with surface task in the same sprint.
 12. **TestFlight reach is part of the product.** Failed archive within 24h = auto-P0.
 13. **Eval coverage ships in the same commit as the feature.** "File eval cases later" is the root cause of eval debt.
-15. **Modern, native-feeling UI — no primitive chrome.** Use the platform's gestures instead of buttons that duplicate them: a sheet you only look at closes by swiping down (with the grab handle visible), never a "Done" pill that just dismisses. Toolbar buttons are for real actions (Cancel/Save on an edit, "Today", "+"). Follow current OS idioms (iOS 26 glass, Android Material 3) rather than hand-rolled stand-ins, and screenshot new UI before calling it done. (Operator 2026-12-01.)
+15. **Modern, native-feeling UI — no primitive chrome.** Use the platform's gestures instead of buttons that duplicate them: a sheet you only look at closes by swiping down (with the grab handle visible), never a "Done" pill that just dismisses. Toolbar buttons are for real actions ("Today", "+", Save). Where a close/cancel control IS needed (full-screen covers can't be swiped; edit sheets), use `CloseButton` — the iOS 26 system ✕, never a "Cancel" text capsule. Follow current OS idioms (iOS 26 glass, Android Material 3) rather than hand-rolled stand-ins, and screenshot new UI before calling it done. (Operator 2026-12-01.)
 14. **Tenets without rules are aspirations; tenets WITH rules are infrastructure.** When a tenet matters operationally, promote it to a check (hook, label, auto-P0 trigger).
 
 ## Operational rules (auto-firing)

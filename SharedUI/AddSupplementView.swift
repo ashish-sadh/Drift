@@ -89,7 +89,7 @@ struct AddSupplementView: View {
             }
             .navigationTitle("Add Supplement").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
             }
         }
     }

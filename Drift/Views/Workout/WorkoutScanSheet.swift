@@ -52,7 +52,7 @@ struct WorkoutScanSheet: View {
             }
             .background(Theme.background)
             .navigationTitle("Scan a Workout").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } } }
             .fullScreenCover(isPresented: $showingCamera) {
                 CameraView { image in handle(image: image) }
             }

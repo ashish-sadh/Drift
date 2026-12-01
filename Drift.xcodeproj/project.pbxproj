@@ -174,6 +174,7 @@
 		AF45546E02B5118EB9156119 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA6A530140B729B060F76E94 /* ChatView.swift */; };
 		B2654B50471C75496A1AA0D7 /* NutritionLabelOCR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 418816F51F38F19F65BC3D77 /* NutritionLabelOCR.swift */; };
 		B33C37174B9FDDDD32535EEF /* AppleLocalNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DC992270D6EE1F2674F7F2C /* AppleLocalNotifier.swift */; };
+		B6BC2C801050245EB2DF3728 /* CloseButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E25A4A29B584E391FF387CE /* CloseButton.swift */; };
 		B810C01C1E4B8A881B166875 /* Symbols.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D8C188459B7425B0B58E0CA /* Symbols.swift */; };
 		B8CAE0734166CD113EE590E8 /* WidgetDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0DCFCDAFF06DBAD3CA13DB /* WidgetDataTests.swift */; };
 		B9494FF35DA9F44FCB646FDA /* WeightLogListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3069CAA98DC3C9C56590B1DE /* WeightLogListView.swift */; };
@@ -439,6 +440,7 @@
 		7C1DB27256E400287AFC0488 /* NumericFieldSelectAll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumericFieldSelectAll.swift; sourceTree = "<group>"; };
 		7CCE53CD3289EAA4CBDC5F8D /* TemplatePreviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplatePreviewSheet.swift; sourceTree = "<group>"; };
 		7DC992270D6EE1F2674F7F2C /* AppleLocalNotifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleLocalNotifier.swift; sourceTree = "<group>"; };
+		7E25A4A29B584E391FF387CE /* CloseButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloseButton.swift; sourceTree = "<group>"; };
 		7E7A1FEC035003AE448E5C65 /* PhotoLogFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLogFlowView.swift; sourceTree = "<group>"; };
 		7ED878D9FF93287B41B67503 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		7F3D0C18C8783AF8F1F473B3 /* AIChatView+InputBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatView+InputBar.swift"; sourceTree = "<group>"; };
@@ -636,6 +638,7 @@
 				EA6A530140B729B060F76E94 /* ChatView.swift */,
 				3E99AB7A740D59D0E9092AF2 /* ClarificationCard.swift */,
 				D835079FDEEB81D39D23D748 /* ClientDetailView.swift */,
+				7E25A4A29B584E391FF387CE /* CloseButton.swift */,
 				EEB569EE5A0A07F7611CFA49 /* CoachBriefingView.swift */,
 				F9D3CFE24DF3D6C5B0C4775C /* CoachMeView.swift */,
 				72EC852A2BA5AE382CB74BB2 /* CoachPageView.swift */,
@@ -1293,6 +1296,7 @@
 				AF45546E02B5118EB9156119 /* ChatView.swift in Sources */,
 				C4802C0088D82BCF0AF2C413 /* ClarificationCard.swift in Sources */,
 				D72DB4E403D3E29928223EEC /* ClientDetailView.swift in Sources */,
+				B6BC2C801050245EB2DF3728 /* CloseButton.swift in Sources */,
 				64CD23436486963A92900597 /* CloudVisionClient.swift in Sources */,
 				8B963605CA92499EDDB6C984 /* CloudVisionKey.swift in Sources */,
 				19E2C860D392B8DF81DE183E /* CoachBriefingView.swift in Sources */,

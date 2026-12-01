@@ -134,7 +134,7 @@ struct BarcodeLookupView: View {
                 }
             }
             .navigationTitle("Scan Barcode").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } } }
             .fullScreenCover(isPresented: $showingCamera) {
                 NutritionPhotoCaptureView { image in
                     processNutritionPhoto(image)
@@ -521,7 +521,7 @@ struct NutritionPhotoCaptureView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background)
             .navigationTitle("Nutrition Label").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } } }
             .fullScreenCover(isPresented: $showingCamera) {
                 CameraView { image in
                     onCapture(image)

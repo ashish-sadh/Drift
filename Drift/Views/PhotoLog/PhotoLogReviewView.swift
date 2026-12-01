@@ -51,7 +51,7 @@ struct PhotoLogReviewView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    CloseButton { dismiss() }
                 }
             }
             .onAppear { resolveDefaultMealType(); if !items.isEmpty { everHadItems = true } }

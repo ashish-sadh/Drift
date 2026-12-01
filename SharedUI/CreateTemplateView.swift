@@ -114,7 +114,7 @@ struct CreateTemplateView: View {
                     exercises = prefill.exercises
                 }
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } } }
             .sheet(isPresented: $showingPicker) {
                 ExercisePickerView { exName in
                     exercises.append(.init(name: exName, sets: addingWarmup ? 2 : 3, isWarmup: addingWarmup,
@@ -286,7 +286,7 @@ struct TemplateExerciseEditor: View {
             }
             .navigationTitle("Edit Exercise").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         onSave(.init(name: exercise.name, sets: sets, isWarmup: isWarmup,

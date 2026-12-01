@@ -213,7 +213,7 @@ struct WorkoutScanSessionReview: View {
                 }
             }
             .navigationTitle("Confirm Session").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } } }
             .alert("Couldn't log that", isPresented: $saveError) {
                 Button("OK", role: .cancel) {}
             } message: { Text("Something went wrong saving. Try again.") }

@@ -282,7 +282,7 @@ struct ExercisePickerView: View {
             }
             #if !os(Android)
             .navigationTitle("Add Exercise").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } } }
             #endif
             // One tap per exercise, one dismiss for the whole batch.
             .safeAreaInset(edge: .bottom) {
@@ -464,7 +464,7 @@ struct CustomExerciseSheet: View {
             }
             .navigationTitle("Custom Exercise").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
                         ExerciseDatabase.addCustomExercise(name: name, bodyPart: bodyPart)

@@ -876,7 +876,7 @@ struct FoodSearchView: View {
             .background(Theme.background)
             .navigationTitle("Log Food").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { selectedFood = nil } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { selectedFood = nil } }
                 ToolbarItem(placement: .principal) {
                     Button {
                         FoodService.toggleFavorite(name: food.name, foodId: food.id)
@@ -977,7 +977,7 @@ private struct EditRecipeSheet: View {
             }
             .navigationTitle("Edit meal").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         if let id = recipe.id {

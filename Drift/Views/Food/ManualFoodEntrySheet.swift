@@ -133,7 +133,7 @@ struct ManualFoodEntrySheet: View {
             .background(Theme.background)
             .navigationTitle("Quick Add").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Log") {
                         let p = Double(protein) ?? 0, c = Double(carbs) ?? 0, f = Double(fat) ?? 0

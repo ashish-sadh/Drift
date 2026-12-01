@@ -98,7 +98,7 @@ struct AddProgressEntryView: View {
             .navigationTitle(existingDate == nil ? "New Check-in" : "Edit Check-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }.fontWeight(.semibold).disabled(!hasAnything)
                 }

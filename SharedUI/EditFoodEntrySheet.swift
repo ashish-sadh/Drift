@@ -166,7 +166,7 @@ struct EditFoodEntrySheet: View {
             #if !os(Android)
             .navigationTitle("Edit").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .principal) {
                     Button {
                         FoodService.toggleFavorite(name: entry.foodName, foodId: entry.foodId)

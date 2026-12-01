@@ -377,7 +377,7 @@ struct EditSupplementSheet: View {
             }
             .navigationTitle("Edit Supplement").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         if let id = supplement.id {

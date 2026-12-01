@@ -168,7 +168,7 @@ struct QuickAddView: View {
             .background(Theme.background)
             .navigationTitle("Build a Meal").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 if editingRecipeID != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(role: .destructive) { showingDeleteConfirm = true } label: {
@@ -701,7 +701,7 @@ private struct IngredientPickerView: View {
             }
             .navigationTitle("Manual Entry").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingManual = false } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { showingManual = false } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
                         let servingVal = Double(manualServing) ?? 1
