@@ -23,21 +23,17 @@ public struct FastingPlan: Sendable, Equatable, Identifiable {
     /// Hard ceiling for any fast Drift will time: 7 days. Beyond that it's a
     /// medical procedure, not something to track in a phone.
     public static let maxHours = 168
-    public static let minHours = 12
-    /// The custom stepper moves in half-day steps.
-    public static let customStepHours = 12
+    /// Shortest goal the picker offers — a beginner's 10h is a real fast.
+    public static let minHours = 10
 
-    /// The custom stepper: snap onto the 12h grid in the direction of travel,
-    /// then step, staying within 12h … 7 days. 16 → +12 → 24, 16 → −12 → 12,
-    /// 24 → +12 → 36, 168 → +12 → 168.
-    public static func stepped(from hours: Int, by delta: Int) -> Int {
-        let step = customStepHours
-        let onGrid = hours % step == 0
-        let snapped: Int
-        if onGrid { snapped = hours + delta }
-        else if delta > 0 { snapped = (hours / step + 1) * step }
-        else { snapped = (hours / step) * step }
-        return min(maxHours, max(minHours, snapped))
+    /// The goal picker's −/+: 1-hour steps up to a full day (where people
+    /// actually build up: 12 → 13 → 14…), half-day steps beyond it.
+    /// 13 → +1 → 14, 24 → +1 → 36, 36 → −1 → 24, 10 → −1 → 10, 168 → +1 → 168.
+    public static func nextHours(from hours: Int, up: Bool) -> Int {
+        let next: Int
+        if up { next = hours < 24 ? hours + 1 : hours + 12 }
+        else { next = hours > 24 ? max(24, hours - 12) : hours - 1 }
+        return min(maxHours, max(minHours, next))
     }
 
     /// Clamp any requested target into Drift's supported range.

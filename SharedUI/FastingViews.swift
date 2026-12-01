@@ -62,13 +62,16 @@ struct FastingRing: View {
     }
 }
 
-/// Today-tab card: "Start 16:8" when idle; a live ring + clock while fasting.
+/// Today-tab card: streak + "finish eating by…" + Start when idle; a live ring
+/// + clock while fasting.
 struct FastingCard: View {
     @State var session: FastingSession? = nil
     @State var lastFast: FastingSession? = nil
     @State var now = Date()
     @State var showingSheet = false
     @State var planHours = Preferences.fastingPlanHours
+    @State var streakDays = 0
+    @State var firstMealMinute = FastingProgress.defaultFirstMealMinute
 
     var body: some View {
         Button { showingSheet = true } label: { content }
@@ -91,7 +94,7 @@ struct FastingCard: View {
             if let s = session {
                 FastingRing(progress: s.progress(now: now), reached: s.reachedGoal(now: now), active: true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("FASTING · \(FastingPlan(hours: s.targetMinutes / 60).name)")
+                    Text("FASTING · \(s.targetMinutes / 60)h" + (streakDays > 0 ? "  🔥 \(streakDays)" : ""))
                         .font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
                     Text(FastingService.clock(s.elapsed(now: now)))
                         .font(.title2.weight(.bold).monospacedDigit())
@@ -108,12 +111,13 @@ struct FastingCard: View {
             } else {
                 FastingRing(progress: 0, reached: false, active: false)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("FASTING").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
-                    Text(lastFastLine).font(.subheadline).foregroundStyle(Theme.textPrimary).lineLimit(2)
+                    Text(streakDays > 0 ? "🔥 \(streakDays)-DAY STREAK" : "FASTING")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                    Text(idleLine).font(.subheadline).foregroundStyle(Theme.textPrimary).lineLimit(2)
                 }
                 Spacer(minLength: 4)
                 Button { startNow() } label: {
-                    Text("Start \(FastingPlan(hours: planHours).name)")
+                    Text("Start \(planHours)h")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(Theme.ink, in: Capsule())
@@ -127,7 +131,12 @@ struct FastingCard: View {
         .card()
     }
 
-    var lastFastLine: String {
+    /// The eat-by tip while it's still ahead today; otherwise the last fast.
+    var idleLine: String {
+        let by = FastingProgress.finishEatingBy(targetHours: planHours, firstMealMinute: firstMealMinute, now: now)
+        if by > now, Calendar.current.isDate(by, inSameDayAs: now) {
+            return "Finish eating by \(DateFormatters.shortTime.string(from: by)) for \(planHours)h"
+        }
         guard let last = lastFast else { return "Track your fasting window" }
         let when = RelativeTime.string(from: last.endDate ?? last.startDate)
         return "Last fast \(FastingService.formatHours(last.elapsed())) · \(when)"
@@ -136,9 +145,15 @@ struct FastingCard: View {
     func reload() {
         planHours = Preferences.fastingPlanHours
         session = try? FastingService.current()
-        lastFast = (try? FastingService.history(limit: 1))?.first
+        let history = (try? FastingService.history(limit: 60)) ?? []
+        lastFast = history.first
+        streakDays = FastingProgress.streak(history: history).days
+        firstMealMinute = FastingReminderSync.typicalFirstMealMinute() ?? FastingProgress.defaultFirstMealMinute
         now = Date()
         DriftPlatform.uiRefreshKick?()
+        // Keep tonight's "kitchen closes in an hour" nudge current.
+        let level = planHours, meal = firstMealMinute, fasting = session != nil
+        Task { await FastingReminderSync.planKitchenNudge(levelHours: level, firstMealMinute: meal, fasting: fasting) }
     }
 
     func startNow() {
@@ -159,34 +174,45 @@ enum FastingActions {
             _ = await n.requestAuthorization()
         }
         await FastingReminderSync.replan(for: session)
+        // Fasting now — tonight's "kitchen closes" nudge no longer applies.
+        await FastingReminderSync.planKitchenNudge(levelHours: session.targetMinutes / 60,
+                                                   firstMealMinute: FastingProgress.defaultFirstMealMinute,
+                                                   fasting: true)
     }
 }
 
-/// Full fasting screen: big ring, plan, start-time edit, end, stats, history.
+/// Full fasting screen (redesigned 2026-12-01 — "the options are too busy"):
+/// the ring, a celebration / level-up moment when earned, the streak + week
+/// chain + level ladder + badges, a timing tip, and two quiet rows (Started ›,
+/// Goal ›) that open focused pickers — instead of 3 shift buttons, 8 plan chips
+/// and a stepper all on screen at once.
 struct FastingView: View {
     @State var session: FastingSession? = nil
     @State var history: [FastingSession] = []
     @State var now = Date()
     @State var planHours = Preferences.fastingPlanHours
+    @State var goalHours = Preferences.fastingGoalHours
+    @State var levelSince: Date? = Preferences.fastingLevelSince
+    @State var firstMealMinute = FastingProgress.defaultFirstMealMinute
+    /// false = too little diary data; the tip says "assuming", not "you usually".
+    @State var mealTimeFromLog = false
     @State var confirmingDiscard = false
-    @State var endedSummary: String? = nil
+    @State var celebration: String? = nil
+    @State var streakBump = false
+    @State var showingGoalPicker = false
+    @State var showingStartEditor = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     hero
-                    if session != nil { activeControls } else { idleControls }
-                    if let endedSummary {
-                        Text(endedSummary)
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.deficit)
-                            .frame(maxWidth: .infinity)
-                            .padding(12)
-                            .background(Theme.deficitSoft, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
-                    }
-                    FastingTimeline(elapsed: session.map { $0.elapsed(now: now) },
-                                    targetHours: session.map { $0.targetMinutes / 60 } ?? planHours)
-                    statsRow
+                    if let celebration { celebrationBanner(celebration) }
+                    if let next = levelUpTarget, session == nil { levelUpBanner(next) }
+                    progressCard
+                    tipCard
+                    controlsCard
+                    FastingTimeline(elapsed: session.map { $0.elapsed(now: now) }, targetHours: currentHours)
                     historyCard
                     Text("Fasting stages are general information, not medical advice. If you're pregnant, diabetic or on medication, check with your doctor before fasting.")
                         .font(.caption2).foregroundStyle(Theme.textTertiary)
@@ -205,6 +231,18 @@ struct FastingView: View {
         #if !os(Android)
         .presentationDragIndicator(.visible)
         #endif
+        .sheet(isPresented: $showingGoalPicker) {
+            FastingGoalPicker(hours: currentHours, goalHours: goalHours, levelHours: planHours,
+                              onUse: { hours, goal in
+                                  setGoal(goal)
+                                  setLevel(hours)
+                                  showingGoalPicker = false
+                              })
+        }
+        .sheet(isPresented: $showingStartEditor) {
+            FastingStartEditor(start: session?.startDate ?? Date(),
+                               onSave: { moveStart(to: $0); showingStartEditor = false })
+        }
         .task {
             reload()
             while !Task.isCancelled {
@@ -212,6 +250,14 @@ struct FastingView: View {
                 now = Date()
             }
         }
+    }
+
+    /// The goal in effect: the running fast's target, else your level.
+    var currentHours: Int { session.map { $0.targetMinutes / 60 } ?? planHours }
+
+    var levelUpTarget: Int? {
+        FastingProgress.levelUpSuggestion(history: history, levelHours: planHours,
+                                          goalHours: goalHours, levelSince: levelSince)
     }
 
     // MARK: Hero ring
@@ -236,7 +282,7 @@ struct FastingView: View {
                             .font(.caption).foregroundStyle(Theme.textSecondary)
                     } else {
                         Text("Ready").font(.title2.weight(.bold)).foregroundStyle(Theme.textPrimary)
-                        Text("\(FastingPlan(hours: planHours).name) plan")
+                        Text("Your level · \(planHours)h")
                             .font(.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -258,100 +304,206 @@ struct FastingView: View {
         .card()
     }
 
-    // MARK: Controls
+    // MARK: Moments
 
-    /// Two rows of four: daily windows, then extended fasts. Eight chips in
-    /// one row would squeeze each to an unreadable sliver.
-    var planPicker: some View {
-        VStack(spacing: 8) {
-            planRow(Array(FastingPlan.presets.prefix(4)))
-            planRow(Array(FastingPlan.presets.dropFirst(4)))
-            customRow
-            if FastingPlan(hours: currentHours).isProlonged {
-                Text("Fasts longer than 3 days should be done with medical supervision. Drink water, keep electrolytes up, and stop right away if you feel dizzy, faint or unwell.")
-                    .font(.caption2.weight(.semibold)).foregroundStyle(Theme.warn)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if FastingPlan(hours: currentHours).isExtended {
-                Text("Extended fasts aren't for everyone. Drink water, keep electrolytes up, and stop if you feel dizzy or unwell. Talk to your doctor first if you have a medical condition.")
-                    .font(.caption2).foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
+    func celebrationBanner(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.deficit)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(14)
+            .background(Theme.deficitSoft, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
+            .transition(.scale.combined(with: .opacity))
     }
 
-    func planRow(_ plans: [FastingPlan]) -> some View {
-        HStack(spacing: 8) {
-            ForEach(plans) { plan in
-                Button { setPlan(hours: plan.hours) } label: {
-                    Text(plan.name)
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(isSelected(plan) ? Theme.ink : Theme.pillBackground, in: Capsule())
-                        .foregroundStyle(isSelected(plan) ? .white : Theme.textPrimary)
+    /// The nudge up the ladder — offered, never imposed.
+    func levelUpBanner(_ next: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("🚀 You've hit \(planHours)h \(FastingProgress.fastsPerLevel) times. Ready for \(next)h?")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+            Text("One more hour, at your pace — you can always step back.")
+                .font(.caption).foregroundStyle(Theme.textSecondary)
+            HStack(spacing: 10) {
+                Button { setLevel(next) } label: {
+                    Text("Step up to \(next)h").font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Theme.ink, in: Capsule()).foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("fasting-level-up")
+                Button {
+                    Preferences.fastingLevelSince = Date()
+                    levelSince = Preferences.fastingLevelSince
+                    DriftPlatform.uiRefreshKick?()
+                } label: {
+                    Text("Not yet").font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Theme.pillBackground, in: Capsule()).foregroundStyle(Theme.textPrimary)
                 }
                 .buttonStyle(.plain)
             }
         }
+        .padding(14)
+        .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
     }
 
-    func isSelected(_ plan: FastingPlan) -> Bool { currentHours == plan.hours }
+    // MARK: Streak · week · ladder · badges
 
-    /// The plan in effect: the running fast's target, else the chosen plan.
-    var currentHours: Int { session.map { $0.targetMinutes / 60 } ?? planHours }
-
-    /// Longer than the presets: half-day steps up to 7 days.
-    var customRow: some View {
-        let isCustom = !FastingPlan.presets.contains { $0.hours == currentHours }
-        return HStack(spacing: 10) {
-            Text("Custom").font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
-            Spacer()
-            stepButton("−", by: -FastingPlan.customStepHours)
-            Text(customLabel(currentHours))
-                .font(.subheadline.weight(.bold).monospacedDigit())
-                .foregroundStyle(isCustom ? Theme.textPrimary : Theme.textTertiary)
-                .frame(minWidth: 64)
-            stepButton("+", by: FastingPlan.customStepHours)
+    var progressCard: some View {
+        let streak = FastingProgress.streak(history: history, now: now)
+        let week = FastingProgress.week(history: history, now: now)
+        let earned = Set(FastingProgress.badges(history: history))
+        let hits = FastingProgress.hitsAtLevel(history: history, levelHours: planHours, levelSince: levelSince)
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("🔥").font(.title2)
+                Text("\(streak.days)")
+                    .font(.system(size: 34, weight: .bold).monospacedDigit())
+                    .foregroundStyle(Theme.textPrimary)
+                    .scaleEffect(streakBump ? 1.3 : 1)
+                    .animation(.spring(response: 0.35, dampingFraction: 0.45), value: streakBump)
+                Text("day streak").font(.subheadline).foregroundStyle(Theme.textSecondary)
+                Spacer()
+            }
+            HStack(spacing: 0) {
+                ForEach(Array(week.enumerated()), id: \.offset) { _, d in
+                    weekDot(d.day, d.state).frame(maxWidth: .infinity)
+                }
+            }
+            if week.contains(where: { $0.state == .rest }) {
+                Text("❄️ Rest day used this week — one per week keeps your streak alive.")
+                    .font(.caption2).foregroundStyle(Theme.textTertiary)
+            }
+            ladder(hits: hits)
+            HStack(spacing: 0) {
+                ForEach(FastingBadge.allCases) { b in
+                    VStack(spacing: 3) {
+                        Text(b.emoji).font(.title3)
+                            .frame(width: 38, height: 38)
+                            .background(earned.contains(b) ? Theme.accentSoft : Theme.pillBackground, in: Circle())
+                            .opacity(earned.contains(b) ? 1 : 0.35)
+                        Text(b.shortLabel).font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(earned.contains(b) ? Theme.textSecondary : Theme.textQuaternary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(b.title + (earned.contains(b) ? ", earned" : ", locked"))
+                }
+            }
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(isCustom ? Theme.accentSoft : Theme.pillBackground.opacity(0.5),
-                    in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 
-    /// "96h · 4 days" for whole days past a day, else just "30h".
-    func customLabel(_ hours: Int) -> String {
-        hours > 24 && hours % 24 == 0 ? "\(hours)h · \(hours / 24)d" : "\(hours)h"
-    }
-
-    func stepButton(_ label: String, by delta: Int) -> some View {
-        Button {
-            let next = FastingPlan.stepped(from: currentHours, by: delta)
-            setPlan(hours: next)
-        } label: {
-            Text(label)
-                .font(.headline)
-                .frame(width: 36, height: 32)
-                .background(Theme.cardBackground, in: Circle())
-                .foregroundStyle(Theme.textPrimary)
+    func weekDot(_ day: Date, _ state: FastingDayState) -> some View {
+        VStack(spacing: 5) {
+            Text(Self.weekdayLetter.string(from: day))
+                .font(.caption2.weight(.semibold)).foregroundStyle(Theme.textTertiary)
+            ZStack {
+                switch state {
+                case .done:
+                    Circle().fill(Theme.deficit)
+                    Image(systemName: sym("checkmark")).font(.caption.weight(.bold)).foregroundStyle(.white)
+                case .rest:
+                    Circle().fill(Theme.pillBackground)
+                    Text("❄️").font(.caption)
+                case .pending:
+                    Circle().stroke(Theme.chartTrend, lineWidth: 2)
+                case .missed:
+                    Circle().stroke(Theme.textQuaternary, lineWidth: 1.5)
+                case .future:
+                    Circle().stroke(Theme.separator, lineWidth: 1.5)
+                }
+            }
+            .frame(width: 28, height: 28)
         }
-        .buttonStyle(.plain)
     }
 
-    func setPlan(hours: Int) {
-        planHours = hours
-        Preferences.fastingPlanHours = hours
-        if session != nil, let s = try? FastingService.updateTarget(minutes: hours * 60) {
-            session = s
-            Task { await FastingReminderSync.replan(for: s) }
+    static let weekdayLetter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEEE"
+        f.timeZone = TimeZone.current   // unpinned is UTC on Android
+        return f
+    }()
+
+    /// Where you are on the way from your starting level to your goal.
+    func ladder(hits: Int) -> some View {
+        let start = min(Preferences.fastingStartHours, planHours)
+        let progress = FastingProgress.ladderProgress(levelHours: planHours, startHours: start, goalHours: goalHours)
+        let caption: String = planHours >= goalHours
+            ? "Goal level reached — keep it steady 💪"
+            : "\(max(0, FastingProgress.fastsPerLevel - hits)) more \(planHours)h fast\(FastingProgress.fastsPerLevel - hits == 1 ? "" : "s") to unlock \(planHours + 1)h"
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Level \(planHours)h").font(.caption.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Text("Goal \(goalHours)h").font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.pillBackground)
+                    Capsule().fill(Theme.chartTrend).frame(width: max(8, geo.size.width * progress))
+                }
+            }
+            .frame(height: 8)
+            Text(caption).font(.caption2).foregroundStyle(Theme.textTertiary)
         }
-        DriftPlatform.uiRefreshKick?()
     }
 
-    var idleControls: some View {
-        VStack(spacing: 12) {
-            planPicker
-            Button { start() } label: {
-                Text("Start fast")
+    // MARK: Tip
+
+    var tipCard: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(tip.icon).font(.title3)
+            Text(tip.text).font(.subheadline).foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    var tip: (icon: String, text: String) {
+        if let s = session {
+            if s.reachedGoal(now: now) {
+                return planHours < goalHours
+                    ? ("🎉", "Goal reached — eat whenever you're ready. Every extra hour moves you toward \(goalHours)h.")
+                    : ("🎉", "Goal reached — eat whenever you're ready.")
+            }
+            return ("⏳", "Break your fast after \(Self.dayTimeLabel(s.goalDate, now: now)). Water, black coffee and plain tea are fine.")
+        }
+        let by = FastingProgress.finishEatingBy(targetHours: planHours, firstMealMinute: firstMealMinute, now: now)
+        let meal = Self.timeOnly(minute: firstMealMinute)
+        if by > now {
+            let basis = mealTimeFromLog ? "you usually have breakfast around \(meal)" : "assuming breakfast around \(meal)"
+            return ("🍽️", "To hit \(planHours)h, finish eating by \(Self.dayTimeLabel(by, now: now)) — \(basis).")
+        }
+        return ("⏱️", "Start now and you can eat again at \(Self.dayTimeLabel(now.addingTimeInterval(Double(planHours) * 3600), now: now)).")
+    }
+
+    static func timeOnly(minute: Int) -> String {
+        var c = DateComponents(); c.hour = minute / 60; c.minute = minute % 60
+        let d = Calendar.current.date(from: c) ?? Date()
+        return DateFormatters.shortTime.string(from: d)
+    }
+
+    // MARK: Controls
+
+    var controlsCard: some View {
+        VStack(spacing: 0) {
+            if let s = session {
+                settingRow("Started", Self.dayTimeLabel(s.startDate, now: now), id: "fasting-started-row") {
+                    showingStartEditor = true
+                }
+                Divider()
+            }
+            settingRow("Goal", goalLabel, id: "fasting-goal-row") { showingGoalPicker = true }
+            if FastingPlan(hours: currentHours).isProlonged {
+                Text("Fasts longer than 3 days should be done with medical supervision.")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(Theme.warn)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+            }
+            Button { session == nil ? start() : end() } label: {
+                Text(session == nil ? "Start \(planHours)h fast" : "End fast")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
@@ -359,45 +511,9 @@ struct FastingView: View {
                     .foregroundStyle(.white)
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("fasting-start-big")
-            Text("Started earlier? Start now, then adjust the start time.")
-                .font(.caption2).foregroundStyle(Theme.textTertiary)
-        }
-        .card()
-    }
-
-    var activeControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let s = session {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("STARTED").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
-                        Text(Self.dayTimeLabel(s.startDate, now: now))
-                            .font(.headline).foregroundStyle(Theme.textPrimary)
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("GOAL").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary)
-                        Text(Self.dayTimeLabel(s.goalDate, now: now))
-                            .font(.headline).foregroundStyle(Theme.textPrimary)
-                    }
-                }
-                HStack(spacing: 8) {
-                    shiftButton("−1h", by: -3600)
-                    shiftButton("−15m", by: -900)
-                    shiftButton("+15m", by: 900)
-                }
-                planPicker
-                Button { end() } label: {
-                    Text("End fast")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("fasting-end")
+            .padding(.top, 12)
+            .accessibilityIdentifier(session == nil ? "fasting-start-big" : "fasting-end")
+            if session != nil {
                 Button {
                     if confirmingDiscard { discard() } else { confirmingDiscard = true }
                     DriftPlatform.uiRefreshKick?()
@@ -407,9 +523,30 @@ struct FastingView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
+                .padding(.top, 10)
             }
         }
         .card()
+    }
+
+    var goalLabel: String {
+        let base = "\(currentHours)h"
+        return currentHours == planHours ? "\(base) · your level" : base
+    }
+
+    func settingRow(_ label: String, _ value: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(label).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                Spacer()
+                Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                Image(systemName: sym("chevron.right")).font(.caption.weight(.semibold)).foregroundStyle(Theme.textTertiary)
+            }
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     /// "10:37 AM" when it's today; "Thu 10:37 PM" when it isn't — a 72h
@@ -429,46 +566,7 @@ struct FastingView: View {
         return f
     }()
 
-    func shiftButton(_ label: String, by seconds: TimeInterval) -> some View {
-        Button {
-            guard let s = session else { return }
-            let target = min(Date(), s.startDate.addingTimeInterval(seconds))
-            if let moved = try? FastingService.updateStart(to: target) {
-                session = moved
-                Task { await FastingReminderSync.replan(for: moved) }
-            }
-            DriftPlatform.uiRefreshKick?()
-        } label: {
-            Text(label)
-                .font(.caption.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(Theme.pillBackground, in: Capsule())
-                .foregroundStyle(Theme.textPrimary)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: Stats + history
-
-    var statsRow: some View {
-        let st = FastingService.stats(for: history, now: now)
-        return HStack(spacing: 8) {
-            statTile("\(st.streakDays)", "day streak")
-            statTile(st.completedCount == 0 ? "—" : FastingService.formatHours(st.averageHours * 3600), "average")
-            statTile(st.completedCount == 0 ? "—" : FastingService.formatHours(st.longestHours * 3600), "longest")
-        }
-    }
-
-    func statTile(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(Theme.textPrimary)
-            Text(label).font(.caption2).foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
-    }
+    // MARK: History
 
     var historyCard: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -518,14 +616,19 @@ struct FastingView: View {
 
     func reload() {
         planHours = Preferences.fastingPlanHours
+        goalHours = Preferences.fastingGoalHours
+        levelSince = Preferences.fastingLevelSince
         session = try? FastingService.current()
-        history = (try? FastingService.history(limit: 30)) ?? []
+        history = (try? FastingService.history(limit: 60)) ?? []
+        let learned = FastingReminderSync.typicalFirstMealMinute()
+        mealTimeFromLog = learned != nil
+        firstMealMinute = learned ?? FastingProgress.defaultFirstMealMinute
         now = Date()
         DriftPlatform.uiRefreshKick?()
     }
 
     func start() {
-        endedSummary = nil
+        celebration = nil
         guard let s = try? FastingService.start(targetMinutes: planHours * 60) else { return }
         session = s
         DriftPlatform.uiRefreshKick?()
@@ -533,12 +636,32 @@ struct FastingView: View {
     }
 
     func end() {
+        let before = history
+        let streakBefore = FastingProgress.streak(history: before, now: Date()).days
         guard let ended = try? FastingService.end() else { return }
-        endedSummary = ended.reachedGoal()
-            ? "You fasted \(FastingService.formatHours(ended.elapsed())) — goal reached 🎉"
-            : "You fasted \(FastingService.formatHours(ended.elapsed())). Every hour counts."
-        Task { await FastingReminderSync.clear(for: ended) }
+        Task {
+            await FastingReminderSync.clear(for: ended)
+            await FastingReminderSync.planKitchenNudge(levelHours: planHours, firstMealMinute: firstMealMinute, fasting: false)
+        }
         reload()
+        let streak = FastingProgress.streak(history: history, now: Date()).days
+        let badges = FastingProgress.newBadges(before: before, after: history)
+        var lines: [String] = []
+        if ended.reachedGoal() {
+            lines.append("🎉 \(FastingService.formatHours(ended.elapsed())) — goal reached!")
+            if streak > streakBefore { lines.append("🔥 \(streak)-day streak") }
+        } else {
+            lines.append("You fasted \(FastingService.formatHours(ended.elapsed())). Every hour counts.")
+        }
+        for b in badges { lines.append("New badge: \(b.emoji) \(b.title)") }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) {
+            celebration = lines.joined(separator: "\n")
+        }
+        if streak > streakBefore {
+            streakBump = true
+            Task { try? await Task.sleep(nanoseconds: 450_000_000); streakBump = false; DriftPlatform.uiRefreshKick?() }
+        }
+        DriftPlatform.uiRefreshKick?()
     }
 
     func discard() {
@@ -548,8 +671,206 @@ struct FastingView: View {
         if let current { Task { await FastingReminderSync.clear(for: current) } }
         reload()
     }
+
+    /// Change your level (the goal fasts are measured against). If a fast is
+    /// running, it adopts the new goal too.
+    func setLevel(_ hours: Int) {
+        guard hours != planHours || session.map({ $0.targetMinutes / 60 != hours }) == true else { return }
+        if hours != planHours {
+            Preferences.fastingPlanHours = hours
+            planHours = hours
+            levelSince = Preferences.fastingLevelSince
+        }
+        if session != nil, let s = try? FastingService.updateTarget(minutes: hours * 60) {
+            session = s
+            Task { await FastingReminderSync.replan(for: s) }
+        } else {
+            Task { await FastingReminderSync.planKitchenNudge(levelHours: hours, firstMealMinute: firstMealMinute, fasting: false) }
+        }
+        DriftPlatform.uiRefreshKick?()
+    }
+
+    func setGoal(_ hours: Int) {
+        guard hours != goalHours else { return }
+        Preferences.fastingGoalHours = hours
+        goalHours = hours
+    }
+
+    func moveStart(to date: Date) {
+        guard let moved = try? FastingService.updateStart(to: min(date, Date())) else { return }
+        session = moved
+        Task { await FastingReminderSync.replan(for: moved) }
+        DriftPlatform.uiRefreshKick?()
+    }
 }
 
+extension FastingBadge {
+    /// Two-word label under the badge circle.
+    var shortLabel: String {
+        switch self {
+        case .firstFast: return "First"
+        case .streak3: return "3 days"
+        case .streak7: return "7 days"
+        case .streak14: return "14 days"
+        case .streak30: return "30 days"
+        case .first16h: return "16h"
+        case .first24h: return "24h"
+        }
+    }
+}
+
+/// Focused goal picker — the one place the plan options live. A big −/+ with
+/// 1-hour steps (half-days past 24h), a few quick picks, and the long-term goal
+/// the level ladder heads toward.
+struct FastingGoalPicker: View {
+    @State var hours: Int
+    @State var goalHours: Int
+    let levelHours: Int
+    let onUse: (Int, Int) -> Void
+
+    init(hours: Int, goalHours: Int, levelHours: Int, onUse: @escaping (Int, Int) -> Void) {
+        _hours = State(initialValue: hours)
+        _goalHours = State(initialValue: goalHours)
+        self.levelHours = levelHours
+        self.onUse = onUse
+    }
+
+    static let quickPicks = [12, 14, 16, 18, 20, 24, 36, 48]
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Text("Fasting goal").font(.headline).foregroundStyle(Theme.textPrimary).padding(.top, 18)
+            HStack(spacing: 28) {
+                circleButton("−") { hours = FastingPlan.nextHours(from: hours, up: false) }
+                VStack(spacing: 2) {
+                    Text("\(hours)h").font(.system(size: 48, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(subtitle).font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+                .frame(minWidth: 120)
+                circleButton("+") { hours = FastingPlan.nextHours(from: hours, up: true) }
+            }
+            HStack(spacing: 6) {
+                ForEach(Self.quickPicks, id: \.self) { h in
+                    Button { hours = h; DriftPlatform.uiRefreshKick?() } label: {
+                        Text("\(h)").font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                            .background(h == hours ? Theme.ink : Theme.pillBackground, in: Capsule())
+                            .foregroundStyle(h == hours ? .white : Theme.textPrimary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if FastingPlan(hours: hours).isExtended {
+                Text(FastingPlan(hours: hours).isProlonged
+                     ? "Fasts longer than 3 days should be done with medical supervision."
+                     : "Extended fasts aren't for everyone — drink water, keep electrolytes up, stop if you feel unwell.")
+                    .font(.caption2).foregroundStyle(FastingPlan(hours: hours).isProlonged ? Theme.warn : Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Long-term goal").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                    Text("Drift suggests stepping up toward this").font(.caption2).foregroundStyle(Theme.textSecondary)
+                }
+                Spacer()
+                circleButton("−", small: true) { goalHours = max(12, goalHours - 1) }
+                Text("\(goalHours)h").font(.subheadline.weight(.bold).monospacedDigit()).frame(minWidth: 40)
+                circleButton("+", small: true) { goalHours = min(24, goalHours + 1) }
+            }
+            .padding(12)
+            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
+            Button { onUse(hours, goalHours) } label: {
+                Text("Use \(hours)h").font(.headline)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("fasting-goal-use")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .background(Theme.background)
+        #if !os(Android)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        #endif
+    }
+
+    var subtitle: String {
+        if hours == levelHours { return "your level" }
+        if hours < 24 { return "\(hours):\(24 - hours) · \(hours > levelHours ? "above" : "below") your level" }
+        return hours % 24 == 0 ? "\(hours / 24) day\(hours == 24 ? "" : "s")" : "extended"
+    }
+
+    func circleButton(_ label: String, small: Bool = false, action: @escaping () -> Void) -> some View {
+        Button { action(); DriftPlatform.uiRefreshKick?() } label: {
+            Text(label).font(small ? .headline : .title2.weight(.semibold))
+                .frame(width: small ? 32 : 52, height: small ? 32 : 52)
+                .background(Theme.pillBackground, in: Circle())
+                .foregroundStyle(Theme.textPrimary)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "When did you start?" — a time wheel on iOS; ±steps on Android, where
+/// SkipUI has no wheel DatePicker.
+struct FastingStartEditor: View {
+    @State var start: Date
+    let onSave: (Date) -> Void
+
+    init(start: Date, onSave: @escaping (Date) -> Void) {
+        _start = State(initialValue: start)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Text("When did you start?").font(.headline).foregroundStyle(Theme.textPrimary).padding(.top, 18)
+            #if os(Android)
+            Text(FastingView.dayTimeLabel(start, now: Date()))
+                .font(.system(size: 34, weight: .bold).monospacedDigit())
+            HStack(spacing: 10) {
+                shift("−1h", -3600); shift("−15m", -900); shift("+15m", 900)
+            }
+            #else
+            DatePicker("", selection: $start, in: Date().addingTimeInterval(-7 * 86_400)...Date(),
+                       displayedComponents: [.date, .hourAndMinute])
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+            #endif
+            Button { onSave(start) } label: {
+                Text("Save").font(.headline)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .background(Theme.background)
+        #if !os(Android)
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        #endif
+    }
+
+    func shift(_ label: String, _ seconds: TimeInterval) -> some View {
+        Button {
+            start = min(Date(), start.addingTimeInterval(seconds))
+            DriftPlatform.uiRefreshKick?()
+        } label: {
+            Text(label).font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .background(Theme.pillBackground, in: Capsule())
+                .foregroundStyle(Theme.textPrimary)
+        }
+        .buttonStyle(.plain)
+    }
+}
 
 /// The "what's happening in my body" graphic: a vertical track of fasting
 /// stages, each with a badge, its hour mark and a plain-language note. The

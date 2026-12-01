@@ -65,12 +65,44 @@ public enum Preferences {
     // MARK: - Fasting
 
     private static let fastingPlanHoursKey = "drift_fasting_plan_hours"
+    private static let fastingGoalHoursKey = "drift_fasting_goal_hours"
+    private static let fastingStartHoursKey = "drift_fasting_start_hours"
+    private static let fastingLevelSinceKey = "drift_fasting_level_since"
 
-    /// The fasting window the Start button uses ("16" = 16:8). Remembered
-    /// from the last plan picked.
+    /// Your current fasting LEVEL — the goal the Start button uses and the bar
+    /// a fast must reach to count toward the streak. Starts gentle (12h) so a
+    /// beginner's fast is a success, then steps up by suggestion (operator
+    /// 2026-12-01: "it's fine if they break at 10 hr now, but eventually
+    /// motivate them to extend").
     public static var fastingPlanHours: Int {
-        get { let v = kv.integer(forKey: fastingPlanHoursKey); return v > 0 ? v : 16 }
-        set { kv.set(newValue, forKey: fastingPlanHoursKey) }
+        get { let v = kv.integer(forKey: fastingPlanHoursKey); return v > 0 ? v : 12 }
+        set {
+            if !kv.hasValue(forKey: fastingStartHoursKey) { kv.set(fastingPlanHours, forKey: fastingStartHoursKey) }
+            kv.set(newValue, forKey: fastingPlanHoursKey)
+            kv.set(Date().timeIntervalSince1970, forKey: fastingLevelSinceKey)
+        }
+    }
+
+    /// Where the level ladder is heading (default 16h — the 16:8 most plans aim for).
+    public static var fastingGoalHours: Int {
+        get { let v = kv.integer(forKey: fastingGoalHoursKey); return v > 0 ? v : 16 }
+        set { kv.set(newValue, forKey: fastingGoalHoursKey) }
+    }
+
+    /// The level the user started the ladder at — the "0%" end of the bar.
+    public static var fastingStartHours: Int {
+        let v = kv.integer(forKey: fastingStartHoursKey)
+        return v > 0 ? v : fastingPlanHours
+    }
+
+    /// When the level last changed (or a level-up was declined) — only fasts
+    /// after this count toward the next suggestion.
+    public static var fastingLevelSince: Date? {
+        get {
+            let t = kv.double(forKey: fastingLevelSinceKey)
+            return t > 0 ? Date(timeIntervalSince1970: t) : nil
+        }
+        set { kv.set(newValue?.timeIntervalSince1970 ?? 0, forKey: fastingLevelSinceKey) }
     }
 
     // MARK: - Workout sharing (#1162)

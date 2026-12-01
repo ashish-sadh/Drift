@@ -181,12 +181,12 @@ struct FastingServiceTests {
         #expect(FastingStage.all.contains { $0.title == "Autophagy" && $0.startHour == 24 })
     }
 
-    @Test func customStepperSnapsAndClamps() {
-        #expect(FastingPlan.stepped(from: 16, by: 12) == 24)
-        #expect(FastingPlan.stepped(from: 16, by: -12) == 12)
-        #expect(FastingPlan.stepped(from: 24, by: 12) == 36)
-        #expect(FastingPlan.stepped(from: 72, by: 12) == 84)
-        #expect(FastingPlan.stepped(from: 168, by: 12) == 168)
-        #expect(FastingPlan.stepped(from: 12, by: -12) == 12)
+    @Test func goalStepperUsesHoursThenHalfDays() {
+        #expect(FastingPlan.nextHours(from: 13, up: true) == 14)
+        #expect(FastingPlan.nextHours(from: 24, up: true) == 36)
+        #expect(FastingPlan.nextHours(from: 36, up: false) == 24)
+        #expect(FastingPlan.nextHours(from: 24, up: false) == 23)
+        #expect(FastingPlan.nextHours(from: 10, up: false) == 10)     // floor
+        #expect(FastingPlan.nextHours(from: 168, up: true) == 168)    // ceiling
     }
 }

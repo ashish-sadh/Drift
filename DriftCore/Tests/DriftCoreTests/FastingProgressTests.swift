@@ -1,0 +1,126 @@
+import Foundation
+import Testing
+@testable import DriftCore
+
+/// Tier 0 — fasting streak / levels / eat-by tips (operator 2026-12-01).
+struct FastingProgressTests {
+    var cal: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        c.firstWeekday = 2   // Monday
+        return c
+    }()
+    /// Wed 2026-12-02 20:00 UTC.
+    let now = Date(timeIntervalSince1970: 1_796_241_600)
+
+    func day(_ offset: Int) -> Date { cal.startOfDay(for: now).addingTimeInterval(Double(offset) * 86_400) }
+
+    /// A fast ending at 9:00 on `day(offset)` that ran `hours` against `target`.
+    func fast(_ offset: Int, hours: Double = 13, target: Int = 12) -> FastingSession {
+        let end = day(offset).addingTimeInterval(9 * 3600)
+        return FastingSession(startedAt: end.addingTimeInterval(-hours * 3600),
+                              targetMinutes: target * 60, endedAt: end)
+    }
+
+    // MARK: streak
+
+    @Test func consecutiveDaysCount() {
+        let s = FastingProgress.streak(history: [fast(0), fast(-1), fast(-2)], now: now, calendar: cal)
+        #expect(s.days == 3 && s.restDays.isEmpty)
+    }
+
+    /// Today not finished yet doesn't break yesterday's run.
+    @Test func todayStillOpen() {
+        let s = FastingProgress.streak(history: [fast(-1), fast(-2)], now: now, calendar: cal)
+        #expect(s.days == 2)
+    }
+
+    /// One miss in a week is a rest day; the run continues.
+    @Test func oneFreeSkipPerWeek() {
+        let s = FastingProgress.streak(history: [fast(0), fast(-2), fast(-3)], now: now, calendar: cal)
+        #expect(s.days == 3)
+        #expect(s.restDays == [day(-1)])
+    }
+
+    /// A second miss in the same week ends the run.
+    @Test func secondSkipSameWeekBreaks() {
+        // Wed done, Tue missed (rest), Mon missed again (same week) → stops.
+        let s = FastingProgress.streak(history: [fast(0), fast(-3), fast(-4)], now: now, calendar: cal)
+        #expect(s.days == 1)
+    }
+
+    /// Breaking at 10h is a full success when 10h is your goal.
+    @Test func shortFastCountsAtItsOwnLevel() {
+        let s = FastingProgress.streak(history: [fast(0, hours: 10, target: 10)], now: now, calendar: cal)
+        #expect(s.days == 1)
+        let missed = FastingProgress.streak(history: [fast(0, hours: 10, target: 16)], now: now, calendar: cal)
+        #expect(missed.days == 0)
+    }
+
+    @Test func weekRowStates() {
+        let w = FastingProgress.week(history: [fast(-2), fast(-1)], now: now, calendar: cal)
+        #expect(w.count == 7)
+        #expect(w.map(\.state) == [.done, .done, .pending, .future, .future, .future, .future])
+        let rested = FastingProgress.week(history: [fast(-2), fast(0)], now: now, calendar: cal)
+        #expect(rested.map(\.state).prefix(3) == [.done, .rest, .done])
+    }
+
+    // MARK: badges
+
+    @Test func badgesFollowHistory() {
+        #expect(FastingProgress.badges(history: [], calendar: cal).isEmpty)
+        let three = [fast(0), fast(-1), fast(-2, hours: 16.5)]
+        let b = Set(FastingProgress.badges(history: three, calendar: cal))
+        #expect(b == [.firstFast, .streak3, .first16h])
+        let new = FastingProgress.newBadges(before: Array(three.dropFirst()), after: three, calendar: cal)
+        #expect(new == [.streak3])
+    }
+
+    // MARK: levels
+
+    @Test func levelUpAfterThreeHits() {
+        let set = day(-10)
+        let two = [fast(-1, hours: 12.5), fast(-2, hours: 12.1)]
+        #expect(FastingProgress.levelUpSuggestion(history: two, levelHours: 12, goalHours: 16, levelSince: set) == nil)
+        let three = two + [fast(-3, hours: 12)]
+        #expect(FastingProgress.levelUpSuggestion(history: three, levelHours: 12, goalHours: 16, levelSince: set) == 13)
+        // Fasts from before the level was set don't count toward it.
+        #expect(FastingProgress.levelUpSuggestion(history: three, levelHours: 12, goalHours: 16, levelSince: day(-1)) == nil)
+        // At the goal: no more nudging.
+        #expect(FastingProgress.levelUpSuggestion(history: three, levelHours: 16, goalHours: 16, levelSince: set) == nil)
+    }
+
+    @Test func ladder() {
+        #expect(FastingProgress.ladderProgress(levelHours: 13, startHours: 10, goalHours: 16) == 0.5)
+        #expect(FastingProgress.ladderProgress(levelHours: 18, startHours: 10, goalHours: 16) == 1)
+    }
+
+    // MARK: eat-by
+
+    @Test func typicalFirstMealIsTheMedianDailyFirst() {
+        let samples: [(dayOffset: Int, minute: Int)] = [(-1, 540), (-1, 780), (-2, 510), (-3, 600), (-3, 120)]
+        let times: [Date] = samples.map { s -> Date in
+            day(s.dayOffset).addingTimeInterval(Double(s.minute) * 60)
+        }
+        // Per-day firsts: 9:00, 8:30, 10:00 (2am snack ignored) → median 9:00.
+        #expect(FastingProgress.typicalFirstMealMinute(mealTimes: times, calendar: cal) == 9 * 60)
+        #expect(FastingProgress.typicalFirstMealMinute(mealTimes: [day(-1)], calendar: cal) == nil)
+    }
+
+    @Test func finishEatingByLandsTheFastOnBreakfast() {
+        let by = FastingProgress.finishEatingBy(targetHours: 13, firstMealMinute: 9 * 60, now: now, calendar: cal)
+        #expect(by == day(0).addingTimeInterval(20 * 3600))     // 8:00 PM today
+    }
+
+    @Test func kitchenNudgeOnlyAheadAndNotWhileFasting() {
+        let morning = day(0).addingTimeInterval(10 * 3600)
+        let r = FastingProgress.kitchenNudge(targetHours: 13, firstMealMinute: 9 * 60, fasting: false,
+                                             now: morning, calendar: cal)
+        #expect(r?.fireAt == day(0).addingTimeInterval(19 * 3600))   // 7 PM, an hour before 8
+        #expect(r?.id == FastingProgress.kitchenNudgeID)
+        #expect(FastingProgress.kitchenNudge(targetHours: 13, firstMealMinute: 540, fasting: true,
+                                             now: morning, calendar: cal) == nil)
+        #expect(FastingProgress.kitchenNudge(targetHours: 13, firstMealMinute: 540, fasting: false,
+                                             now: day(0).addingTimeInterval(19.5 * 3600), calendar: cal) == nil)
+    }
+}

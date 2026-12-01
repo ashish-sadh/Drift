@@ -81,7 +81,7 @@ Stage 5: LLM fallback with context (~10-20s)                  → conversation
 ## Tab Structure
 Today | Food | Workout | Body | More (floating Drift Coach bubble bottom-right)
 
-Today hosts the **Fasting** card (2026-11-29): one-tap Start (13:11 / 16:8 / 18:6 / 20:4 / 24h), live animated ring + stage, full screen with start-time edit, history and streak/average/longest. Milestone encouragement notifications on iOS (halfway, 12h+ stages, goal); Android reminders pending (no scheduling bridge yet). Local-only (`fasting_session`, migration v50). Chat is read-only: the coach sees the running fast / last-7-days summary in its day context.
+Today hosts the **Fasting** card (2026-11-29; progression 2026-12-01): one-tap Start at your LEVEL (starts 12h; a fast that reaches its own goal counts, so 10h is a success at 10h), 🔥 streak with one free ❄️ rest day per week, week chain, badges (first, 3/7/14/30 days, 16h, 24h), level-up suggestion after 3 hits (+1h toward a long-term goal, default 16h), 'finish eating by X' tip from the food diary's typical first meal + an evening 'kitchen closes in an hour' nudge; full screen = ring, streak/ladder/badges, tip, Started › / Goal › rows (time-wheel + goal pickers), stage timeline (Autophagy at 24h), history; fasts up to 7 days. Milestone encouragement notifications on iOS (halfway, 12h+ stages, goal); Android reminders pending (no scheduling bridge yet). Local-only (`fasting_session`, migration v50). Chat is read-only: the coach sees the running fast / last-7-days summary in its day context.
 
 ## Apple Developer
 - Team ID: ZJ5H5XH82A
