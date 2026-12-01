@@ -82,7 +82,7 @@ struct FastingCard: View {
                 }
             }
             .sheet(isPresented: $showingSheet, onDismiss: { reload() }) {
-                FastingView(onClose: { showingSheet = false; reload() })
+                FastingView()
             }
     }
 
@@ -164,8 +164,6 @@ enum FastingActions {
 
 /// Full fasting screen: big ring, plan, start-time edit, end, stats, history.
 struct FastingView: View {
-    var onClose: () -> Void = {}
-
     @State var session: FastingSession? = nil
     @State var history: [FastingSession] = []
     @State var now = Date()
@@ -202,12 +200,11 @@ struct FastingView: View {
             #if !os(Android)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { onClose() }
-                }
-            }
         }
+        // Swipe down to close (tenet 15) — no "Done" pill that only dismisses.
+        #if !os(Android)
+        .presentationDragIndicator(.visible)
+        #endif
         .task {
             reload()
             while !Task.isCancelled {

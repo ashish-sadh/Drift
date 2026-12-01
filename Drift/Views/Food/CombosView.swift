@@ -3,7 +3,6 @@ import DriftCore
 
 struct CombosView: View {
     @State var viewModel: FoodLogViewModel
-    @Environment(\.dismiss) private var dismiss
     @State private var searchQuery = ""
     @State private var editingCombo: Food? = nil
     @State private var showingBuilder = false
@@ -47,9 +46,6 @@ struct CombosView: View {
             .navigationTitle("Saved meals")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
                 ToolbarItem(placement: .primaryAction) {
                     Button { editingCombo = nil; showingBuilder = true } label: {
                         Image(systemName: "plus")
@@ -73,6 +69,7 @@ struct CombosView: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)   // swipe down to close (tenet 15)
     }
 
     private func comboRow(_ combo: Food) -> some View {

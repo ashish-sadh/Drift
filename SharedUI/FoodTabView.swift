@@ -448,7 +448,6 @@ struct FoodTabView: View {
                     calendarPicker
                         .navigationTitle("Select Date").navigationBarTitleDisplayMode(.inline)
                         .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Done") { showingDatePicker = false } }
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Today") { viewModel.goToDate(Date()); loggedDays = viewModel.loggedDays(last: 30); showingDatePicker = false }
                                     .foregroundStyle(Theme.accent)
@@ -456,6 +455,9 @@ struct FoodTabView: View {
                         }
                     #endif
                 }
+            #if !os(Android)
+            .presentationDragIndicator(.visible)   // swipe down to close (tenet 15)
+            #endif
                 .presentationDetents([.medium, .large])
             }
 

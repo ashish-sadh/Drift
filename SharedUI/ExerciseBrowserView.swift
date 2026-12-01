@@ -130,7 +130,6 @@ struct ExerciseBrowserView: View {
             #if !os(Android)
             .navigationTitle("Exercise Database").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button { showingCustom = true } label: {
                         Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
@@ -155,6 +154,9 @@ struct ExerciseBrowserView: View {
             .onChange(of: selectedPart) { _, _ in Task { await reload() } }
             #endif
         }
+            #if !os(Android)
+            .presentationDragIndicator(.visible)   // swipe down to close (tenet 15)
+            #endif
     }
 
     private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {

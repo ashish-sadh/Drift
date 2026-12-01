@@ -9,7 +9,6 @@ struct ProgressChartsView: View {
     let entries: [ProgressEntry]
     let weightByDate: [String: Double]
 
-    @Environment(\.dismiss) private var dismiss
     private var inInches: Bool { Preferences.weightUnit == .lbs }
 
     private struct Series: Identifiable {
@@ -41,8 +40,8 @@ struct ProgressChartsView: View {
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Trends")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .presentationDragIndicator(.visible)   // swipe down to close (tenet 15)
     }
 
     // MARK: - Insights (intelligent comparisons)
