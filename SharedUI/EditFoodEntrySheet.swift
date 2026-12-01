@@ -53,11 +53,19 @@ struct EditFoodEntrySheet: View {
         }
         _editEntryIsFav = State(initialValue: FoodService.isFavorite(name: entry.foodName))
         _editEntryTime = State(initialValue: DateFormatters.iso8601.date(from: entry.loggedAt ?? "") ?? Date())
-        _editCal = State(initialValue: "\(Int(entry.calories))")
-        _editP = State(initialValue: "\(Int(entry.proteinG))")
-        _editC = State(initialValue: "\(Int(entry.carbsG))")
-        _editF = State(initialValue: "\(Int(entry.fatG))")
-        _editFb = State(initialValue: "\(Int(entry.fiberG))")
+        // The macro fields show the entry's TOTAL (per-serving × servings) —
+        // `save()` treats them as totals and divides by servings. They used
+        // to be seeded with the PER-SERVING value, so merely opening an AI-
+        // logged "4 rotis · 480 cal" and tapping Save stored 120 ÷ 4 = 30 per
+        // roti, and changing 4 → 2 servings saved "2 rotis · 120 cal" (field
+        // 2026-11-30: "when I change number of pieces it assumes the same
+        // calories").
+        let total = max(entry.servings, 0)
+        _editCal = State(initialValue: Self.formatMacro(entry.calories * total, wholeNumber: true))
+        _editP = State(initialValue: Self.formatMacro(entry.proteinG * total))
+        _editC = State(initialValue: Self.formatMacro(entry.carbsG * total))
+        _editF = State(initialValue: Self.formatMacro(entry.fatG * total))
+        _editFb = State(initialValue: Self.formatMacro(entry.fiberG * total))
         _editName = State(initialValue: entry.foodName)
         _editMealType = State(initialValue: MealType(rawValue: entry.mealType ?? "") ?? .snack)
     }
@@ -84,13 +92,45 @@ struct EditFoodEntrySheet: View {
     }
     #endif
 
-    private var multiplier: Double {
+    private var multiplier: Double { multiplier(forAmount: editAmount) }
+
+    /// Servings implied by an amount string in the current unit.
+    private func multiplier(forAmount text: String) -> Double {
         let safeIndex = min(editUnitIndex, max(units.count - 1, 0))
         let unit = units.isEmpty ? FoodUnit(label: "serving", gramsEquivalent: max(entry.servingSizeG, 1)) : units[safeIndex]
-        let amountNum = Double(editAmount) ?? 0
+        let amountNum = Double(text) ?? 0
         return hasServingSize
             ? (entry.servingSizeG > 0 ? (amountNum * unit.gramsEquivalent) / entry.servingSizeG : amountNum)
             : amountNum
+    }
+
+    /// Scale the shown totals when the amount changes (4 → 2 rotis halves the
+    /// calories). Rescales whatever is in the field — so a macro the user
+    /// corrected by hand scales from their correction, not the original.
+    private func rescaleTotals(fromAmount old: String, toAmount new: String) {
+        let from = multiplier(forAmount: old), to = multiplier(forAmount: new)
+        guard from > 0, to > 0, abs(from - to) > 1e-9 else { return }
+        editCal = Self.rescaled(editCal, by: to / from, wholeNumber: true)
+        editP = Self.rescaled(editP, by: to / from)
+        editC = Self.rescaled(editC, by: to / from)
+        editF = Self.rescaled(editF, by: to / from)
+        editFb = Self.rescaled(editFb, by: to / from)
+    }
+
+    /// Pure: a macro field's text scaled by `factor`; unparseable text is left
+    /// alone (the user is mid-edit).
+    static func rescaled(_ text: String, by factor: Double, wholeNumber: Bool = false) -> String {
+        guard let v = Double(text) else { return text }
+        return formatMacro(v * factor, wholeNumber: wholeNumber)
+    }
+
+    /// Calories as whole numbers; macros keep one decimal under 10 g so a
+    /// 0.6 g fat doesn't round to 0.
+    static func formatMacro(_ v: Double, wholeNumber: Bool = false) -> String {
+        let x = max(v, 0)
+        if wholeNumber || x >= 10 { return "\(Int(x.rounded()))" }
+        let one = (x * 10).rounded() / 10
+        return one == one.rounded() ? "\(Int(one))" : String(format: "%.1f", one)
     }
 
     var body: some View {
@@ -204,6 +244,9 @@ struct EditFoodEntrySheet: View {
                                     .multilineTextAlignment(.trailing)
                                     .frame(width: 50)
                             }
+                            Text("Calories and macros below are the total — they update when you change servings.")
+                                .font(.caption2).foregroundStyle(Theme.textTertiary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
@@ -293,6 +336,11 @@ struct EditFoodEntrySheet: View {
         .scrollDismissesKeyboard(.interactively)
         #endif
         .background(Theme.background)
+        // Totals follow the amount (quick-add rows, and DB rows in manual
+        // override — both show editable totals).
+        .onChange(of: editAmount) { old, new in
+            if entry.foodId == nil || overrideMacros { rescaleTotals(fromAmount: old, toAmount: new) }
+        }
         #if os(Android)
         .task {
             androidDbFood = entry.foodId.flatMap { FoodService.fetchFoodById($0) }

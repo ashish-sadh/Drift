@@ -4335,3 +4335,18 @@ private final class KickCounter {
     vm.goToDate(Date())
     #expect(cal.isDateInToday(vm.entryTimestamp(mealType: .lunch)), "Today logs at the real time")
 }
+
+// MARK: - Edit sheet: totals follow servings (field 2026-11-30)
+
+/// "When I change number of pieces it assumes the same calories": the edit
+/// sheet showed the PER-PIECE value but saved it as the total, so 4 → 2 rotis
+/// stored "2 rotis · 120 cal" instead of 240. Fields now hold totals and
+/// rescale with the amount.
+@Test func editSheetTotalsRescaleWithServings() {
+    #expect(EditFoodEntrySheet.rescaled("480", by: 2.0 / 4.0, wholeNumber: true) == "240")
+    #expect(EditFoodEntrySheet.rescaled("16", by: 0.5) == "8")
+    #expect(EditFoodEntrySheet.rescaled("8.6", by: 0.5) == "4.3")
+    #expect(EditFoodEntrySheet.rescaled("", by: 2) == "")          // mid-edit: untouched
+    #expect(EditFoodEntrySheet.formatMacro(0.6) == "0.6")          // small fat isn't zeroed
+    #expect(EditFoodEntrySheet.formatMacro(119.6, wholeNumber: true) == "120")
+}
