@@ -73,6 +73,9 @@ struct ContentView: View {
                     // Strong-style minimized-workout pill (#1167) — visible on
                     // every tab, taps to resume the live sheet. It owns its own
                     // bottom gap, so an empty bar reserves no space.
+                    // "You logged food — end your fast?" (shared; installs its hook).
+                    FastingEndPromptBar()
+                        .padding(.horizontal, 16)
                     MinimizedWorkoutBar()
                         .padding(.horizontal, 16)
                     tabBarOverlay

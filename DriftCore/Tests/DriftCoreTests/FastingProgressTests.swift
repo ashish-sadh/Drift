@@ -124,3 +124,45 @@ struct FastingProgressTests {
                                              now: day(0).addingTimeInterval(19.5 * 3600), calendar: cal) == nil)
     }
 }
+
+/// Logging food mid-fast offers to end it (operator 2026-12-01).
+struct FastingFoodGuardTests {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    var fast: FastingSession { FastingSession(id: 1, startedAt: t0, targetMinutes: 720) }
+
+    @Test func realFoodDuringAFastPrompts() {
+        #expect(FastingFoodGuard.shouldPrompt(totalCalories: 240, fast: fast, eatenAt: t0.addingTimeInterval(3600)))
+    }
+
+    @Test func blackCoffeeAndTeaNeverPrompt() {
+        #expect(!FastingFoodGuard.shouldPrompt(totalCalories: 2, fast: fast, eatenAt: t0.addingTimeInterval(3600)))
+        #expect(!FastingFoodGuard.shouldPrompt(totalCalories: 10, fast: fast, eatenAt: t0.addingTimeInterval(3600)))
+    }
+
+    @Test func noFastOrEndedFastNeverPrompts() {
+        #expect(!FastingFoodGuard.shouldPrompt(totalCalories: 400, fast: nil, eatenAt: t0))
+        let ended = FastingSession(id: 1, startedAt: t0, targetMinutes: 720, endedAt: t0.addingTimeInterval(9000))
+        #expect(!FastingFoodGuard.shouldPrompt(totalCalories: 400, fast: ended, eatenAt: t0.addingTimeInterval(3600)))
+    }
+
+    /// Backdating last night's dinner while fasting today doesn't prompt.
+    @Test func mealBeforeTheFastStartedDoesntPrompt() {
+        #expect(!FastingFoodGuard.shouldPrompt(totalCalories: 600, fast: fast, eatenAt: t0.addingTimeInterval(-1800)))
+    }
+
+    /// The real save path calls the hook for a new entry logged mid-fast.
+    @Test @MainActor func savingAMealMidFastFiresTheHook() async throws {
+        let db = try AppDatabase.empty()
+        try FastingService.start(targetMinutes: 720, at: Date().addingTimeInterval(-5 * 3600), db: db)
+        var fired: Date?
+        FastingFoodGuard.onFoodLoggedDuringFast = { _, at in fired = at }
+        defer { FastingFoodGuard.onFoodLoggedDuringFast = nil }
+        var meal = MealLog(date: DateFormatters.todayString, mealType: "breakfast")
+        try db.saveMealLog(&meal)
+        var entry = FoodEntry(mealLogId: meal.id ?? 0, foodName: "Poha", servingSizeG: 150, servings: 1, calories: 250,
+                              loggedAt: ISO8601DateFormatter().string(from: Date()))
+        try db.saveFoodEntry(&entry)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(fired != nil)
+    }
+}

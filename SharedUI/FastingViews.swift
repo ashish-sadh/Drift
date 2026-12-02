@@ -1,5 +1,6 @@
 import SwiftUI
 import DriftCore
+import Observation  // @Observable — not re-exported by Foundation on the Android Swift SDK
 
 // Fasting tracker (operator request 2026-11-29): a Today card that starts a fast
 // in one tap and becomes a live animated ring, plus a full fasting screen with
@@ -87,6 +88,8 @@ struct FastingCard: View {
             .sheet(isPresented: $showingSheet, onDismiss: { reload() }) {
                 FastingView()
             }
+            // A fast ended from the "logged food" bar — stop the ticking ring.
+            .onReceive(NotificationCenter.default.publisher(for: .fastingChanged)) { _ in reload() }
     }
 
     @ViewBuilder var content: some View {
@@ -989,4 +992,97 @@ struct FastingTimeline: View {
             .background(color.opacity(0.14), in: Capsule())
             .foregroundStyle(color)
     }
+}
+
+/// "You just logged food — end your fast?" state (operator 2026-12-01).
+/// Fed by `FastingFoodGuard` from every diary write; shown as a bar above the
+/// tab bar (not an alert — logging usually happens inside a sheet, where an
+/// alert would be swallowed; the bar is waiting when the sheet closes).
+@MainActor
+@Observable
+final class FastingEndPrompt {
+    static let shared = FastingEndPrompt()
+
+    /// The fast to offer ending, and when the food was eaten.
+    var pending: (fast: FastingSession, eatenAt: Date)?
+    /// "Keep fasting" for this fast — don't ask again until the next one.
+    var dismissedFastID: Int64?
+
+    private init() {
+        FastingFoodGuard.onFoodLoggedDuringFast = { [weak self] fast, eatenAt in
+            guard let self, fast.id != self.dismissedFastID else { return }
+            // Keep the EARLIEST meal: the fast ended when you first ate.
+            if let p = self.pending, p.fast.id == fast.id, p.eatenAt <= eatenAt { return }
+            self.pending = (fast, eatenAt)
+            DriftPlatform.uiRefreshKick?()
+        }
+    }
+
+    func endFast() {
+        guard let p = pending else { return }
+        pending = nil
+        if let ended = try? FastingService.end(at: p.eatenAt) {
+            NotificationCenter.default.post(name: .fastingChanged, object: nil)
+            Task {
+                await FastingReminderSync.clear(for: ended)
+                await FastingReminderSync.planKitchenNudge(
+                    levelHours: Preferences.fastingPlanHours,
+                    firstMealMinute: FastingReminderSync.typicalFirstMealMinute() ?? FastingProgress.defaultFirstMealMinute,
+                    fasting: false)
+            }
+        }
+        DriftPlatform.uiRefreshKick?()
+    }
+
+    func keepFasting() {
+        dismissedFastID = pending?.fast.id
+        pending = nil
+        DriftPlatform.uiRefreshKick?()
+    }
+}
+
+/// The root-level bar for `FastingEndPrompt`. Constructing it (at app launch,
+/// in each platform's root) is what installs the food-logged hook.
+struct FastingEndPromptBar: View {
+    var prompt = FastingEndPrompt.shared
+
+    var body: some View {
+        if let p = prompt.pending {
+            let fasted = p.eatenAt.timeIntervalSince(p.fast.startDate)
+            let reached = fasted >= p.fast.targetSeconds
+            VStack(alignment: .leading, spacing: 10) {
+                Text(reached
+                     ? "🎉 You fasted \(FastingService.formatHours(fasted)) — goal reached! End your fast?"
+                     : "You logged food \(FastingService.formatHours(fasted)) into your fast. End it now?")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button { prompt.endFast() } label: {
+                        Text("End fast").font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 9)
+                            .background(.white, in: Capsule()).foregroundStyle(Theme.ink)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("fasting-end-prompt-end")
+                    Button { prompt.keepFasting() } label: {
+                        Text("Keep fasting").font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 9)
+                            .background(.white.opacity(0.15), in: Capsule()).foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("fasting-end-prompt-keep")
+                }
+            }
+            .padding(14)
+            .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
+            .shadowSoft()
+            .padding(.bottom, 8)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
+extension Notification.Name {
+    /// A fast started/ended outside the fasting screens (e.g. the end-fast bar).
+    static let fastingChanged = Notification.Name("drift.fastingChanged")
 }

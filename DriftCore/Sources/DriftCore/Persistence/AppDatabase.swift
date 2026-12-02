@@ -209,6 +209,8 @@ extension AppDatabase {
             entry = try dbWriter.read { db in
                 try FoodEntry.order(Column("id").desc).fetchOne(db)
             } ?? entry
+            // Logged food mid-fast → offer to end it (every log path lands here).
+            FastingFoodGuard.entryLogged(entry, db: self)
         }
         notifyNutritionWriterSaved(entry)
     }
