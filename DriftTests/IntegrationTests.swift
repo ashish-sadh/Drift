@@ -687,23 +687,25 @@ private final class SupplementKickCounter {
     #expect(await dashVM.todayNutrition.proteinG == 60, "Dashboard should show 60g protein")
 }
 
-@Test func dashboardLoadsSupplementStatus() async throws {
+@Test func supplementChecklistCountsOnlyWhatsDueToday() async throws {
     let db = try AppDatabase.empty()
     let suppVM = await SupplementViewModel(database: db)
+    let today = Calendar.current.component(.weekday, from: Date())
+    let otherDay = today % 7 + 1
 
     await suppVM.addCustomSupplement(name: "Vitamin D", dosage: "5000", unit: "IU")
     await suppVM.addCustomSupplement(name: "Magnesium", dosage: "400", unit: "mg")
+    await suppVM.addCustomSupplement(name: "D3 60K", dosage: "60000", unit: "IU",
+                                     schedule: .days([otherDay]))
+    await suppVM.addCustomSupplement(name: "vitamin d", dosage: nil, unit: nil)   // duplicate — ignored
 
-    // Take one supplement
+    #expect(await suppVM.supplements.count == 3)
+    #expect(await suppVM.dueToday.map(\.name) == ["Vitamin D", "Magnesium"], "the weekly sachet waits for its day")
+
     let vitDId = await suppVM.supplements.first { $0.name == "Vitamin D" }!.id!
     await suppVM.toggleTaken(supplementId: vitDId)
-
-    // Dashboard should reflect this
-    let dashVM = await DashboardViewModel(database: db)
-    await dashVM.loadToday()
-
-    #expect(await dashVM.supplementsTotal == 2)
-    #expect(await dashVM.supplementsTaken == 1)
+    #expect(await suppVM.takenCount == 1)
+    #expect(await suppVM.totalCount == 2)
 }
 
 @Test func dashboardCalorieBalanceComputation() async throws {
@@ -726,8 +728,6 @@ private final class SupplementKickCounter {
     await dashVM.loadToday()
 
     #expect(await dashVM.todayNutrition.calories == 0)
-    #expect(await dashVM.supplementsTotal == 0)
-    #expect(await dashVM.supplementsTaken == 0)
 }
 
 // MARK: - Cross-ViewModel Integration

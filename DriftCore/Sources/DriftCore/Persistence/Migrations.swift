@@ -9,7 +9,7 @@ public enum Migrations {
     /// fails with `Int.fetchOne(grdb_migrations) != currentVersion`.
     /// Stamped into the backup manifest so restore can detect a
     /// forward/backward migration scenario.
-    public static let currentVersion = 50
+    public static let currentVersion = 51
 
     public static func registerAll(_ migrator: inout DatabaseMigrator) {
         // v1: Weight tracking
@@ -804,6 +804,16 @@ public enum Migrations {
             }
             try db.create(index: "idx_fasting_session_started", on: "fasting_session",
                           columns: ["started_at"], ifNotExists: true)
+        }
+
+        // v51: supplement schedule (daily / certain weekdays / every N days).
+        // Additive — one nullable column; NULL = daily, which is what every
+        // existing row already meant. Guarded so a re-run is harmless.
+        migrator.registerMigration("v51_supplement_schedule") { db in
+            let cols = try db.columns(in: "supplement").map(\.name)
+            if !cols.contains("schedule") {
+                try db.alter(table: "supplement") { t in t.add(column: "schedule", .text) }
+            }
         }
     }
 

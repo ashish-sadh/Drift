@@ -25,6 +25,11 @@ struct SupplementsTabView: View {
                             Text("taken today")
                                 .font(.caption)
                                 .foregroundStyle(Theme.textSecondary)
+                            if viewModel.supplements.count > viewModel.totalCount {
+                                Text("\(viewModel.supplements.count - viewModel.totalCount) not due today")
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 2) {
@@ -95,43 +100,27 @@ struct SupplementsTabView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(supplement.name)
                                             .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.primary)
-                                        if !supplement.dosageDisplay.isEmpty {
-                                            Text(supplement.dosageDisplay)
-                                                .font(.caption).foregroundStyle(Theme.textTertiary)
-                                        }
+                                            .foregroundStyle(supplement.isDue(on: viewModel.selectedDate) ? Theme.textPrimary : Theme.textTertiary)
+                                        Text(Self.subtitle(supplement, on: viewModel.selectedDate))
+                                            .font(.caption).foregroundStyle(Theme.textTertiary)
                                     }
 
                                     Spacer()
 
-                                    // Delete button
-                                    if let id = supplement.id {
-                                        Button {
-                                            SupplementService.deleteSupplement(id: id)
-                                            viewModel.loadSupplements()
-                                        } label: {
-                                            // Unmapped on Android without sym(): this was the
-                                            // only ⊗ in the codebase bypassing it, and it drew
-                                            // Material's "missing icon" placeholder. The map
-                                            // already has xmark.circle.fill → xmark and passes
-                                            // through on Darwin (FoodTabView:1093 idiom).
-                                            Image(systemName: sym("xmark.circle.fill")).font(.caption2).foregroundStyle(Theme.textTertiary)
-                                        }
-                                        .buttonStyle(.plain)
-                                        // A caption2 glyph dumps as a 21dp node on Fuse — under
-                                        // the touch floor — and a nested .plain Button inside
-                                        // the row Button carries no hit shape of its own, so
-                                        // the tap landed on the row and toggled instead of
-                                        // deleting (#1174 recipe,
-                                        // harness_dead_synthetic_tap_means_contentshape).
-                                        // Android-gated: un-gated it would shift iOS row
-                                        // geometry.
-                                        #if os(Android)
-                                        .frame(width: 28, height: 28)
-                                        .contentShape(Rectangle())
-                                        #endif
-                                        .accessibilityLabel(Text("Delete \(supplement.name)"))
+                                    // Edit (schedule, amount, remove) — a real button so
+                                    // Android, which has no context menu, reaches it too.
+                                    Button {
+                                        editSupp = supplement
+                                        showingEditSupp = true
+                                    } label: {
+                                        Image(systemName: sym("ellipsis"))
+                                            .font(.subheadline)
+                                            .foregroundStyle(Theme.textTertiary)
+                                            .frame(width: 32, height: 32)
+                                            .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(Text("Edit \(supplement.name)"))
 
                                     if viewModel.isTaken(supplement.id ?? 0),
                                        let log = viewModel.todayLogs[supplement.id ?? 0],
@@ -219,7 +208,7 @@ struct SupplementsTabView: View {
                     .accessibilityLabel(Text("Add supplement"))
                 }
             }
-            .sheet(isPresented: $showingAdd) {
+            .sheet(isPresented: $showingAdd, onDismiss: { viewModel.loadSupplements() }) {
                 AddSupplementView(viewModel: viewModel)
             }
             .sheet(isPresented: $showingEditSupp) {
@@ -337,6 +326,15 @@ struct SupplementsTabView: View {
         }
     }
 
+    /// "5 g · Daily", "60000 IU · Weekly · Sun — not today".
+    static func subtitle(_ s: Supplement, on date: Date) -> String {
+        var parts: [String] = []
+        if !s.dosageDisplay.isEmpty { parts.append(s.dosageDisplay) }
+        parts.append(s.parsedSchedule.label())
+        let line = parts.joined(separator: " · ")
+        return s.isDue(on: date) ? line : line + " — not today"
+    }
+
     private func formatTime(_ iso: String) -> String {
         guard let d = DateFormatters.iso8601.date(from: iso) else { return "" }
         return DateFormatters.shortTime.string(from: d)
@@ -354,6 +352,7 @@ struct EditSupplementSheet: View {
     @State var dosage: String
     @State var unit: String
     @State var dailyDoses: Int
+    @State var schedule: SupplementSchedule
 
     init(supplement: Supplement, onSave: @escaping () -> Void) {
         self.supplement = supplement; self.onSave = onSave
@@ -361,21 +360,34 @@ struct EditSupplementSheet: View {
         _dosage = State(initialValue: supplement.dosage ?? "")
         _unit = State(initialValue: supplement.unit ?? "")
         _dailyDoses = State(initialValue: supplement.dailyDoses)
+        _schedule = State(initialValue: supplement.parsedSchedule)
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Supplement") { TextField("Name", text: $name) }
-                Section("Dosage") {
+                Section("How often") {
+                    SupplementSchedulePicker(schedule: $schedule)
+                        .padding(.vertical, 4)
+                }
+                Section("Dose") {
                     HStack {
                         TextField("Amount", text: $dosage).keyboardType(.decimalPad).frame(width: 80)
-                        TextField("Unit (g, mg, ml...)", text: $unit)
+                        TextField("Unit (g, mg, IU…)", text: $unit)
                     }
-                    Stepper("Daily doses: \(dailyDoses)", value: $dailyDoses, in: 1...5)
+                    Stepper("Times a day: \(dailyDoses)", value: $dailyDoses, in: 1...5)
+                }
+                Section {
+                    Button(role: .destructive) {
+                        if let id = supplement.id { SupplementService.deleteSupplement(id: id) }
+                        onSave(); dismiss()
+                    } label: {
+                        Text("Remove \(supplement.name)").frame(maxWidth: .infinity)
+                    }
                 }
             }
-            .navigationTitle("Edit Supplement").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Edit").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -385,7 +397,7 @@ struct EditSupplementSheet: View {
                                 id: id, name: name,
                                 dosage: dosage.isEmpty ? nil : dosage,
                                 unit: unit.isEmpty ? nil : unit,
-                                dailyDoses: dailyDoses)
+                                dailyDoses: dailyDoses, schedule: schedule)
                         }
                         onSave(); dismiss()
                     }.disabled(name.isEmpty)

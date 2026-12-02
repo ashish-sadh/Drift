@@ -28,46 +28,15 @@ struct V6CoachingNudge: View {
     let payload: V6CoachingNudgePayload
     let onAskAI: () -> Void
     let onDismiss: (() -> Void)?
-    /// Supplement checklist finished (every row ticked) — the host drops the card.
-    let onSupplementsDone: (() -> Void)?
-    /// Rows ticked on this card. Not `private`: Skip Fuse can't bridge private @State.
-    @State var takenIDs: Set<Int64> = []
 
     init(
         payload: V6CoachingNudgePayload,
         onAskAI: @escaping () -> Void,
-        onDismiss: (() -> Void)? = nil,
-        onSupplementsDone: (() -> Void)? = nil
+        onDismiss: (() -> Void)? = nil
     ) {
         self.payload = payload
         self.onAskAI = onAskAI
         self.onDismiss = onDismiss
-        self.onSupplementsDone = onSupplementsDone
-    }
-
-    /// One tap per supplement: tick = taken today, tick again = undo. When
-    /// the last one is ticked the card bows out a beat later, so the check
-    /// lands before it goes.
-    func toggle(_ s: BehaviorInsight.Supplement) {
-        let nowTaken = !takenIDs.contains(s.id)
-        if nowTaken { takenIDs.insert(s.id) } else { takenIDs.remove(s.id) }
-        BehaviorInsightService.setSupplementTakenToday(s.id, taken: nowTaken)
-        let all = Set(payload.supplements.map(\.id))
-        if nowTaken, all.isSubset(of: takenIDs) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                if all.isSubset(of: takenIDs) { withAnimation { onSupplementsDone?() } }
-            }
-        }
-    }
-
-    @ViewBuilder
-    var supplementChecklist: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(payload.supplements) { s in
-                SupplementCheckRow(name: s.name, taken: takenIDs.contains(s.id)) { toggle(s) }
-            }
-        }
-        .padding(.top, 4)
     }
 
     var body: some View {
@@ -88,9 +57,7 @@ struct V6CoachingNudge: View {
                     .foregroundStyle(Theme.textSecondary)
                     .lineSpacing(1.5)
                     .fixedSize(horizontal: false, vertical: true)
-                if !payload.supplements.isEmpty {
-                    supplementChecklist
-                } else if payload.showAskAI {
+                if payload.showAskAI {
                     Button(action: onAskAI) {
                         Text("Ask AI")
                             .font(.system(size: Theme.FontSize.caption, weight: .semibold))
@@ -130,48 +97,13 @@ struct V6CoachingNudge: View {
         // @available(*, unavailable); Android reads the children separately and
         // follows the system font scale without our upper clamp.
         #if !os(Android)
-        .accessibilityElement(children: payload.supplements.isEmpty ? .combine : .contain)
+        .accessibilityElement(children: .combine)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         #endif
         // Text(_:) rather than the bare String: SkipUI only bridges the
         // LocalizedStringKey and Text overloads, so a String *variable* fails to
         // compile for Android. Same overload on iOS, so nothing changes there.
         .accessibilityLabel(Text(payload.accessibilityLabel))
-    }
-}
-
-/// One tappable "took it today" row on the supplements nudge — the whole row
-/// is the target, a circle that fills green with a check.
-struct SupplementCheckRow: View {
-    let name: String
-    let taken: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 10) {
-                ZStack {
-                    if taken {
-                        Image(systemName: sym("checkmark.circle.fill"))
-                            .font(.system(size: 20))
-                            .foregroundStyle(Theme.deficit)
-                    } else {
-                        // Material has no outline circle (Symbols.swift) — draw it.
-                        Circle().stroke(Theme.textTertiary, lineWidth: 1.5)
-                            .frame(width: 18, height: 18)
-                    }
-                }
-                .frame(width: 22, height: 22)
-                Text(name)
-                    .font(.system(size: Theme.FontSize.subheadline, weight: .medium))
-                    .foregroundStyle(taken ? Theme.textSecondary : Theme.textPrimary)
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 7)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(taken ? "\(name), taken today" : "Mark \(name) taken today"))
     }
 }
 
@@ -276,8 +208,6 @@ struct V6CoachingNudgePayload: Equatable {
     let detail: String
     let dismissKey: String?
     let showAskAI: Bool
-    /// Non-empty → the card is a "took it today" checklist instead of Ask AI.
-    var supplements: [BehaviorInsight.Supplement] = []
 
     var accessibilityLabel: String {
         "Coaching nudge. \(title). \(detail)"
@@ -291,7 +221,7 @@ extension V6CoachingNudge {
     ///
     /// Priority is "first in the array" — `BehaviorInsightService
     /// .computeProactiveAlerts(...)` appends in a fixed protein → glucose →
-    /// supplement → workout → logging order, which is also the urgency order
+    /// workout → logging order, which is also the urgency order
     /// the product wants surfaced. Picking `.first` keeps the priority logic
     /// owned by the existing service rather than this view layer.
     ///
@@ -309,9 +239,7 @@ extension V6CoachingNudge {
             title: first.title,
             detail: first.detail,
             dismissKey: first.dismissKey,
-            // A missed supplement is answered with a tap, not a conversation.
-            showAskAI: aiEnabled && first.supplements.isEmpty,
-            supplements: first.supplements
+            showAskAI: aiEnabled
         )
     }
 

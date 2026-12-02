@@ -337,6 +337,8 @@ struct TodayTab: View {
     // has no `.onReceive` at all (no Combine publisher bridge), so Today owns
     // this presentation directly instead.
     @State var showingCoach = false
+    @State var supplementsVM = SupplementViewModel()
+    @State var showingSupplements = false
     @State var coachPrefill = ""
 
     var body: some View {
@@ -387,6 +389,10 @@ struct TodayTab: View {
 
                     mealsCard
 
+                    // Today's supplements as tap-to-check chips — iOS places it
+                    // directly above the body-summary trio (DashboardView).
+                    SupplementCheckStrip(viewModel: supplementsVM) { showingSupplements = true }
+
                     statTrio
 
                     // iOS puts the coaching nudge immediately after the body-
@@ -420,6 +426,12 @@ struct TodayTab: View {
                 // silently.
                 AIScreenTracker.shared.currentScreen = .dashboard
                 store.reload()
+                supplementsVM.loadSupplements()
+            }
+            // MoreTab presents the same screen as a sheet; reload on the way
+            // back so edits made there show on the strip.
+            .sheet(isPresented: $showingSupplements, onDismiss: { supplementsVM.loadSupplements() }) {
+                SupplementsTabView()
             }
             // TodayStore's .foodEntryAdded observer refreshes the dashboard,
             // but onDismiss also covers the cancel path's ring re-check.
@@ -470,10 +482,6 @@ struct TodayTab: View {
                 },
                 onDismiss: payload.dismissKey.map { key in
                     { withAnimation { store.dismissProactiveAlert(key: key) } }
-                },
-                onSupplementsDone: {
-                    store.proactiveAlerts.removeAll { !$0.supplements.isEmpty }
-                    DriftPlatform.uiRefreshKick?()
                 }
             )
         }

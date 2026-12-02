@@ -168,28 +168,4 @@ final class BehaviorInsightServiceTests: XCTestCase {
         XCTAssertNil(BehaviorInsightService.sleepVsCaloriesInsight(
             sleepHistory: boundary, nutrition: fed(boundary) { _ in 2200 }))
     }
-
-    // MARK: - supplementGapVariant (the "took it today" checklist card)
-
-    private let creatine = BehaviorInsight.Supplement(id: 1, name: "Creatine")
-    private let omega = BehaviorInsight.Supplement(id: 2, name: "Omega 3")
-    private let electro = BehaviorInsight.Supplement(id: 3, name: "Electrolytes")
-
-    func testSupplementGapCarriesEveryMissedSupplementAsACheckRow() {
-        let alert = BehaviorInsightService.supplementGapVariant(active: [creatine, omega, electro], takenIds: [2])
-        XCTAssertEqual(alert?.supplements, [creatine, electro], "rows = the missed ones only, all of them (no '+N more')")
-        XCTAssertEqual(alert?.title, "Supplements missed")
-        XCTAssertEqual(alert?.dismissKey, BehaviorInsightService.supplementGapKey, "the card can be dismissed for a day")
-    }
-
-    func testSupplementGapSingleMissedIsNamedInTheTitle() {
-        let alert = BehaviorInsightService.supplementGapVariant(active: [creatine, omega], takenIds: [2])
-        XCTAssertEqual(alert?.title, "Creatine missed")
-        XCTAssertTrue(alert?.detail.contains("it today") == true)
-    }
-
-    func testSupplementGapSilentWhenAllTaken() {
-        XCTAssertNil(BehaviorInsightService.supplementGapVariant(active: [creatine, omega], takenIds: [1, 2]))
-        XCTAssertNil(BehaviorInsightService.supplementGapVariant(active: [], takenIds: []))
-    }
 }

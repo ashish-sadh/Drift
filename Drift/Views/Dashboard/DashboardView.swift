@@ -15,6 +15,8 @@ struct DashboardView: View {
     @AppStorage("drift_ai_enabled") private var aiEnabled = true
     @AppStorage("workout_consistency_dismissed_until") private var workoutConsistencyDismissedUntil: Double = 0
     @State var showingSleepRecovery = false
+    @State var supplementsVM = SupplementViewModel()
+    @State var showingSupplements = false
     @State private var staleBackupDays: Int?
     @State private var showingBackupSettings = false
     @State private var showFeedbackPrompt = false
@@ -205,6 +207,10 @@ struct DashboardView: View {
                         )
                     }
 
+                    // Today's supplements — one row of tap-to-check chips; nothing
+                    // when none are due (operator 2026-12-02).
+                    SupplementCheckStrip(viewModel: supplementsVM) { showingSupplements = true }
+
                     // V7 Phase 2 (#821) — body summary 3-card row. WEIGHT /
                     // SLEEP / READINESS. Tap any card to jump to the Body
                     // tab. Goal-aware coloring on WEIGHT only.
@@ -246,9 +252,6 @@ struct DashboardView: View {
                                         viewModel.dismissProactiveAlert(key: key)
                                     }
                                 }
-                            },
-                            onSupplementsDone: {
-                                viewModel.proactiveAlerts.removeAll { !$0.supplements.isEmpty }
                             }
                         )
                     }
@@ -282,11 +285,6 @@ struct DashboardView: View {
 
                     // Body Rhythm → SleepRecoveryView
                     NavigationLink { SleepRecoveryView() } label: { sleepRecoveryCard }
-
-                    // Supplements — show if any configured
-                    if viewModel.supplementsTotal > 0 {
-                        NavigationLink { SupplementsTabView() } label: { supplementCard }
-                    }
 
                     // Behavior Insights
                     if !viewModel.behaviorInsights.isEmpty {
@@ -336,6 +334,9 @@ struct DashboardView: View {
             }
             .onAppear {
                 AIScreenTracker.shared.currentScreen = .dashboard
+                // Cheap (two small queries) and must catch edits made on the
+                // Supplements screen we just popped back from.
+                supplementsVM.loadSupplements()
                 // loadToday lives in .task below (it also re-fires on every
                 // re-selection) — the duplicate here raced it on each tab
                 // switch (perf 2026-07-09).
@@ -371,6 +372,9 @@ struct DashboardView: View {
             }
             .navigationDestination(isPresented: $showingSleepRecovery) {
                 SleepRecoveryView()
+            }
+            .navigationDestination(isPresented: $showingSupplements) {
+                SupplementsTabView()
             }
             .onReceive(NotificationCenter.default.publisher(for: .backupStaleBanner)) { note in
                 staleBackupDays = note.userInfo?["daysSinceBackup"] as? Int
@@ -491,8 +495,6 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - Supplements
-
     // MARK: - Sleep & Recovery
 
     private var sleepRecoveryCard: some View {
@@ -563,25 +565,6 @@ struct DashboardView: View {
         .accessibilityLabel(hasData
             ? "Recovery \(viewModel.recoveryScore) percent, Sleep \(viewModel.sleepHours > 0 ? String(format: "%.1f hours", viewModel.sleepHours) : "no data")"
             : "Body Rhythm: no data from Apple Health")
-    }
-
-    // MARK: - Supplements
-
-    private var supplementCard: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "pill.fill")
-                .foregroundStyle(Theme.supplementMint)
-            Text("Supplements")
-                .font(.subheadline.weight(.semibold))
-            Spacer()
-            Text("\(viewModel.supplementsTaken)/\(viewModel.supplementsTotal)")
-                .font(.subheadline.weight(.bold).monospacedDigit())
-                .foregroundStyle(viewModel.supplementsTaken == viewModel.supplementsTotal ? Theme.deficit : .secondary)
-            Text("taken")
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .card()
     }
 
     // MARK: - Behavior Insights Card

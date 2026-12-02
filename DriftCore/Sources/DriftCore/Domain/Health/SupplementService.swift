@@ -8,11 +8,14 @@ public enum SupplementService {
     /// Get today's supplement status: taken/total + remaining names.
     public static func getStatus() -> String {
         let today = DateFormatters.todayString
-        guard let supplements = try? AppDatabase.shared.fetchActiveSupplements(),
-              !supplements.isEmpty else { return "No supplements set up." }
+        guard let all = try? AppDatabase.shared.fetchActiveSupplements(),
+              !all.isEmpty else { return "No supplements set up." }
+        // Only what's due today — a weekly sachet isn't "still needed" on its off days.
+        let supplements = all.filter { $0.isDue(on: Date()) }
+        guard !supplements.isEmpty else { return "Nothing due today — \(all.count) supplement\(all.count == 1 ? "" : "s") on other days." }
         let logs = (try? AppDatabase.shared.fetchSupplementLogs(for: today)) ?? []
         let takenIds = Set(logs.filter(\.taken).compactMap(\.supplementId))
-        let taken = takenIds.count
+        let taken = supplements.filter { takenIds.contains($0.id ?? 0) }.count
         let total = supplements.count
 
         if taken == total { return "All \(total) supplements taken today." }
@@ -133,11 +136,12 @@ public enum SupplementService {
     }
 
     /// Update a supplement's properties.
-    public static func updateSupplement(id: Int64, name: String, dosage: String?, unit: String?, dailyDoses: Int) {
+    public static func updateSupplement(id: Int64, name: String, dosage: String?, unit: String?,
+                                        dailyDoses: Int, schedule: SupplementSchedule) {
         try? AppDatabase.shared.writer.write { db in
             try db.execute(sql: """
-                UPDATE supplement SET name = ?, dosage = ?, unit = ?, daily_doses = ? WHERE id = ?
-                """, arguments: [name, dosage, unit, dailyDoses, id])
+                UPDATE supplement SET name = ?, dosage = ?, unit = ?, daily_doses = ?, schedule = ? WHERE id = ?
+                """, arguments: [name, dosage, unit, dailyDoses, schedule.raw, id])
         }
     }
 

@@ -9,24 +9,13 @@ public struct BehaviorInsight: Sendable, Identifiable {
     public let isPositive: Bool
     /// Non-nil when this alert supports 24h dismissal. The key maps to a Preferences dismissed-until timestamp.
     public let dismissKey: String?
-    /// The missed supplements, for alerts the user answers with a tap ("took
-    /// it today") rather than a chat. Empty for every other alert.
-    public let supplements: [Supplement]
 
-    public struct Supplement: Sendable, Hashable, Identifiable {
-        public let id: Int64
-        public let name: String
-        public init(id: Int64, name: String) { self.id = id; self.name = name }
-    }
-
-    public init(icon: String, title: String, detail: String, isPositive: Bool, dismissKey: String? = nil,
-                supplements: [Supplement] = []) {
+    public init(icon: String, title: String, detail: String, isPositive: Bool, dismissKey: String? = nil) {
         self.icon = icon
         self.title = title
         self.detail = detail
         self.isPositive = isPositive
         self.dismissKey = dismissKey
-        self.supplements = supplements
     }
 }
 
@@ -57,7 +46,6 @@ public enum BehaviorInsightService {
         var alerts: [BehaviorInsight] = []
         if let protein = proteinStreakAlert(nutrition: nutrition) { alerts.append(protein) }
         if let glucose = glucoseSpikeAlert() { alerts.append(glucose) }
-        if let supplement = supplementGapAlert() { alerts.append(supplement) }
         if let workout = workoutConsistencyAlert(recentAppleWorkouts: recentAppleWorkouts) { alerts.append(workout) }
         if let logging = loggingGapAlert(nutrition: nutrition) { alerts.append(logging) }
         return alerts
@@ -177,52 +165,6 @@ public enum BehaviorInsightService {
             title: "Recurring glucose spikes",
             detail: "\(spikeDays) of the last 7 days had readings above 140 mg/dL. Ask Drift AI which meals correlate.",
             isPositive: false)
-    }
-
-    public static let supplementGapKey = "supplement_gap"
-
-    /// Alert when a supplement hasn't been marked as taken recently.
-    private static func supplementGapAlert() -> BehaviorInsight? {
-        guard Preferences.alertDismissedUntil(key: supplementGapKey) < Date().timeIntervalSince1970,
-              let supplements = try? AppDatabase.shared.fetchActiveSupplements(),
-              !supplements.isEmpty else { return nil }
-
-        let calendar = Calendar.current
-        // Today + the previous 3 days, fetched once per DAY and checked in
-        // memory (the old per-supplement loop refetched N×3 times). Today only
-        // ever CLEARS a supplement — a new one isn't "missed" just because
-        // today isn't over — so ticking it on the card makes the card let go.
-        var takenIds = Set<Int64>()
-        for dayOffset in 0...3 {
-            guard let date = calendar.date(byAdding: .day, value: -dayOffset, to: Date()) else { continue }
-            let dateStr = DateFormatters.dateOnly.string(from: date)
-            for log in (try? AppDatabase.shared.fetchSupplementLogs(for: dateStr)) ?? [] where log.taken {
-                takenIds.insert(log.supplementId)
-            }
-        }
-        let active = supplements.compactMap { s in s.id.map { BehaviorInsight.Supplement(id: $0, name: s.name) } }
-        return supplementGapVariant(active: active, takenIds: takenIds)
-    }
-
-    /// Pure: the supplements card for these active supplements and the ids
-    /// taken in the window, or nil when nothing is missed. The card is a
-    /// checklist — "took it today" is one tap, not a chat (operator 2026-12-02).
-    public static func supplementGapVariant(active: [BehaviorInsight.Supplement],
-                                            takenIds: Set<Int64>) -> BehaviorInsight? {
-        let missed = active.filter { !takenIds.contains($0.id) }
-        guard !missed.isEmpty else { return nil }
-        return BehaviorInsight(
-            icon: "pill.fill",
-            title: missed.count == 1 ? "\(missed[0].name) missed" : "Supplements missed",
-            detail: "Not taken in 3+ days. Took \(missed.count == 1 ? "it" : "any") today? Tap to check off.",
-            isPositive: false,
-            dismissKey: supplementGapKey,
-            supplements: missed)
-    }
-
-    /// The card's tap: set (never flip) today's taken state for one supplement.
-    public static func setSupplementTakenToday(_ id: Int64, taken: Bool) {
-        try? AppDatabase.shared.setSupplementTaken(supplementId: id, date: DateFormatters.todayString, taken: taken)
     }
 
     // MARK: - Weekly Workout Consistency Card

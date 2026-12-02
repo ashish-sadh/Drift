@@ -21,8 +21,11 @@ final class SupplementViewModel {
     }
 
     var dateString: String { DateFormatters.dateOnly.string(from: selectedDate) }
-    var takenCount: Int { todayLogs.values.filter(\.taken).count }
-    var totalCount: Int { supplements.count }
+    /// What's on today's checklist — a weekly or every-other-day supplement
+    /// only on its day. Due first in `supplements` order.
+    var dueToday: [Supplement] { supplements.filter { $0.isDue(on: selectedDate) } }
+    var takenCount: Int { dueToday.filter { isTaken($0.id ?? 0) }.count }
+    var totalCount: Int { dueToday.count }
 
     // Streak: consecutive days with all supplements taken
     var currentStreak: Int {
@@ -71,7 +74,9 @@ final class SupplementViewModel {
     /// construction (#1180/#1254 precedent), so no gate.
     func loadSupplements() {
         do {
-            supplements = try database.fetchActiveSupplements()
+            let all = try database.fetchActiveSupplements()
+            // Today's first; the rest keep their order below.
+            supplements = all.filter { $0.isDue(on: selectedDate) } + all.filter { !$0.isDue(on: selectedDate) }
             let logs = try database.fetchSupplementLogs(for: dateString)
             todayLogs = Dictionary(uniqueKeysWithValues: logs.compactMap { ($0.supplementId, $0) })
             loadConsistency()
@@ -91,6 +96,8 @@ final class SupplementViewModel {
 
             let allLogs = try database.fetchSupplementLogs(from: startStr, to: endStr)
 
+            let scheduleByID = Dictionary(uniqueKeysWithValues: supplements.compactMap { s in
+                s.id.map { ($0, s.parsedSchedule) } })
             // Group logs by date, and infer when each supplement started being tracked (its
             // earliest log in the window). #989: applying today's supplement COUNT to all 60
             // past days made adding a new supplement retroactively tank historical adherence.
@@ -108,7 +115,11 @@ final class SupplementViewModel {
                 guard let date = cal.date(byAdding: .day, value: -dayOffset, to: endDate) else { continue }
                 let dateStr = DateFormatters.dateOnly.string(from: date)
                 let taken = byDate[dateStr] ?? 0
-                let activeTotal = firstSeen.values.reduce(0) { $0 + ($1 <= dateStr ? 1 : 0) }
+                // Only supplements tracked by then AND due that day — a weekly
+                // sachet doesn't count against the six days it isn't taken.
+                let activeTotal = firstSeen.reduce(0) { acc, kv in
+                    acc + (kv.value <= dateStr && (scheduleByID[kv.key]?.isDue(on: date) ?? true) ? 1 : 0)
+                }
                 days.append(DayConsistency(id: dateStr, date: date, taken: taken, total: max(activeTotal, taken)))
             }
             consistencyData = days
@@ -152,9 +163,24 @@ final class SupplementViewModel {
         loadSupplements()
     }
 
-    func addCustomSupplement(name: String, dosage: String, unit: String, dailyDoses: Int = 1) {
+    /// Already in the stack (case-insensitive) — the Add sheet shows these ticked.
+    func isAdded(_ name: String) -> Bool {
+        supplements.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    func addPreset(_ preset: SupplementPreset) {
+        guard !isAdded(preset.name) else { return }
+        addCustomSupplement(name: preset.name, dosage: preset.dosage, unit: preset.unit,
+                            schedule: preset.schedule())
+    }
+
+    func addCustomSupplement(name: String, dosage: String?, unit: String?, dailyDoses: Int = 1,
+                             schedule: SupplementSchedule = .daily) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !isAdded(name) else { return }
         do {
-            var s = Supplement(name: name, dosage: dosage, unit: unit, sortOrder: supplements.count, dailyDoses: dailyDoses)
+            var s = Supplement(name: name, dosage: dosage, unit: unit, sortOrder: supplements.count,
+                               dailyDoses: dailyDoses, schedule: schedule.raw)
             try database.saveSupplement(&s)
             loadSupplements()
         } catch {
