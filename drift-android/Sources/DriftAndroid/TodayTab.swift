@@ -470,6 +470,10 @@ struct TodayTab: View {
                 },
                 onDismiss: payload.dismissKey.map { key in
                     { withAnimation { store.dismissProactiveAlert(key: key) } }
+                },
+                onSupplementsDone: {
+                    store.proactiveAlerts.removeAll { !$0.supplements.isEmpty }
+                    DriftPlatform.uiRefreshKick?()
                 }
             )
         }

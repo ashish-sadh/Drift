@@ -246,6 +246,9 @@ struct DashboardView: View {
                                         viewModel.dismissProactiveAlert(key: key)
                                     }
                                 }
+                            },
+                            onSupplementsDone: {
+                                viewModel.proactiveAlerts.removeAll { !$0.supplements.isEmpty }
                             }
                         )
                     }

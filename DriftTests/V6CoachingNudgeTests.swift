@@ -179,4 +179,16 @@ final class V6CoachingNudgeTests: XCTestCase {
         // pinning the string catches an accidental rename of either side.
         XCTAssertEqual(Notification.Name.openDriftCoach.rawValue, "drift.openDriftCoach")
     }
+
+    // MARK: - Supplement checklist (operator 2026-12-02: "doesn't make sense to ask AI")
+
+    func testSupplementAlertBecomesAChecklistNotAnAskAIPill() {
+        let alert = BehaviorInsight(icon: "pill.fill", title: "Supplements missed",
+                                    detail: "Not taken in 3+ days.", isPositive: false,
+                                    dismissKey: "supplement_gap",
+                                    supplements: [.init(id: 7, name: "Creatine")])
+        let payload = V6CoachingNudge.payload(from: [alert], aiEnabled: true)
+        XCTAssertEqual(payload?.supplements.map(\.name), ["Creatine"])
+        XCTAssertEqual(payload?.showAskAI, false, "a missed supplement is answered with a tap, not a chat")
+    }
 }

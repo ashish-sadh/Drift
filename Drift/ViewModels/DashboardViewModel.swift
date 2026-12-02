@@ -172,7 +172,10 @@ final class DashboardViewModel {
         // Only update alerts if content changed — loadToday() fires frequently (appear, 3min loop,
         // pull-to-refresh) and unchanged alerts should not re-trigger SwiftUI diffing/animation.
         let newAlerts = BehaviorInsightService.computeProactiveAlerts(recentAppleWorkouts: recentAppleWorkoutDates)
-        if newAlerts.map(\.title) != proactiveAlerts.map(\.title) {
+        // The supplement checklist's rows count too: tick one of three and the
+        // next load must show the two left, under the same title.
+        let signature: ([BehaviorInsight]) -> [String] = { $0.map { "\($0.title)|\($0.supplements.map(\.id))" } }
+        if signature(newAlerts) != signature(proactiveAlerts) {
             proactiveAlerts = newAlerts
         }
 
