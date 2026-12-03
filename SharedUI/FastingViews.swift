@@ -204,6 +204,9 @@ struct FastingView: View {
     @State var streakBump = false
     @State var showingGoalPicker = false
     @State var showingStartEditor = false
+    /// Ending a fast that ran well past its goal — "when did it really end?"
+    @State var endChoices: [FastingEndOption] = []
+    @State var showingEndChooser = false
 
     var body: some View {
         NavigationStack {
@@ -243,8 +246,17 @@ struct FastingView: View {
                               })
         }
         .sheet(isPresented: $showingStartEditor) {
-            FastingStartEditor(start: session?.startDate ?? Date(),
-                               onSave: { moveStart(to: $0); showingStartEditor = false })
+            FastingTimeEditor(title: "When did you start?", time: session?.startDate ?? Date(),
+                              earliest: Date().addingTimeInterval(-7 * 86_400),
+                              onSave: { moveStart(to: $0); showingStartEditor = false })
+        }
+        .sheet(isPresented: $showingEndChooser) {
+            if let s = session {
+                FastingEndChooser(fast: s, options: endChoices) { at in
+                    showingEndChooser = false
+                    end(at: at)
+                }
+            }
         }
         .task {
             reload()
@@ -505,7 +517,7 @@ struct FastingView: View {
                     .font(.caption2.weight(.semibold)).foregroundStyle(Theme.warn)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
             }
-            Button { session == nil ? start() : end() } label: {
+            Button { session == nil ? start() : requestEnd() } label: {
                 Text(session == nil ? "Start \(planHours)h fast" : "End fast")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
@@ -638,10 +650,19 @@ struct FastingView: View {
         Task { await FastingActions.afterStart(s) }
     }
 
-    func end() {
+    /// End now — unless the fast ran well past its goal, which usually means
+    /// you forgot to end it: then ask when it really ended (first food logged,
+    /// the goal moment, now, or a time you pick) so the record is right.
+    func requestEnd() {
+        guard let s = session, FastingEndChoice.isOverdue(s) else { end(); return }
+        endChoices = FastingEndChoice.options(for: s, firstMeal: FastingEndChoice.firstMeal(after: s.startDate))
+        showingEndChooser = true
+    }
+
+    func end(at endTime: Date = Date()) {
         let before = history
         let streakBefore = FastingProgress.streak(history: before, now: Date()).days
-        guard let ended = try? FastingService.end() else { return }
+        guard let ended = try? FastingService.end(at: endTime) else { return }
         Task {
             await FastingReminderSync.clear(for: ended)
             await FastingReminderSync.planKitchenNudge(levelHours: planHours, firstMealMinute: firstMealMinute, fasting: false)
@@ -818,33 +839,37 @@ struct FastingGoalPicker: View {
     }
 }
 
-/// "When did you start?" — a time wheel on iOS; ±steps on Android, where
-/// SkipUI has no wheel DatePicker.
-struct FastingStartEditor: View {
-    @State var start: Date
+/// Pick a moment — a time wheel on iOS; ±steps on Android, where SkipUI has no
+/// wheel DatePicker. Used for "when did you start?" and "when did it end?".
+struct FastingTimeEditor: View {
+    let title: String
+    let earliest: Date
+    @State var time: Date
     let onSave: (Date) -> Void
 
-    init(start: Date, onSave: @escaping (Date) -> Void) {
-        _start = State(initialValue: start)
+    init(title: String, time: Date, earliest: Date, onSave: @escaping (Date) -> Void) {
+        self.title = title
+        self.earliest = earliest
+        _time = State(initialValue: time)
         self.onSave = onSave
     }
 
     var body: some View {
         VStack(spacing: 18) {
-            Text("When did you start?").font(.headline).foregroundStyle(Theme.textPrimary).padding(.top, 18)
+            Text(title).font(.headline).foregroundStyle(Theme.textPrimary).padding(.top, 18)
             #if os(Android)
-            Text(FastingView.dayTimeLabel(start, now: Date()))
+            Text(FastingView.dayTimeLabel(time, now: Date()))
                 .font(.system(size: 34, weight: .bold).monospacedDigit())
             HStack(spacing: 10) {
-                shift("−1h", -3600); shift("−15m", -900); shift("+15m", 900)
+                shift("−1h", -3600); shift("−15m", -900); shift("+15m", 900); shift("+1h", 3600)
             }
             #else
-            DatePicker("", selection: $start, in: Date().addingTimeInterval(-7 * 86_400)...Date(),
+            DatePicker("", selection: $time, in: earliest...Date(),
                        displayedComponents: [.date, .hourAndMinute])
                 .datePickerStyle(.wheel)
                 .labelsHidden()
             #endif
-            Button { onSave(start) } label: {
+            Button { onSave(time) } label: {
                 Text("Save").font(.headline)
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
                     .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
@@ -863,7 +888,7 @@ struct FastingStartEditor: View {
 
     func shift(_ label: String, _ seconds: TimeInterval) -> some View {
         Button {
-            start = min(Date(), start.addingTimeInterval(seconds))
+            time = min(Date(), max(earliest, time.addingTimeInterval(seconds)))
             DriftPlatform.uiRefreshKick?()
         } label: {
             Text(label).font(.caption.weight(.semibold))
@@ -872,6 +897,83 @@ struct FastingStartEditor: View {
                 .foregroundStyle(Theme.textPrimary)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// "Forgot to end it?" — shown when ending a fast that ran well past its goal.
+/// One tap on the likely answer (first food you logged, the goal moment, now)
+/// ends it there; "Another time" opens the picker. Each row shows the fast
+/// length that choice records, so the effect is obvious before tapping.
+struct FastingEndChooser: View {
+    let fast: FastingSession
+    let options: [FastingEndOption]
+    let onPick: (Date) -> Void
+    @State var pickingTime = false
+
+    var body: some View {
+        if pickingTime {
+            FastingTimeEditor(title: "When did your fast end?", time: Date(),
+                              earliest: fast.startDate, onSave: onPick)
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Forgot to end it?").font(.title3.weight(.bold)).foregroundStyle(Theme.textPrimary)
+                    Text("You're \(FastingService.formatHours(fast.elapsed())) in — past your \(fast.targetMinutes / 60)h goal. When did your fast end?")
+                        .font(.subheadline).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 20)
+                VStack(spacing: 8) {
+                    ForEach(options) { o in optionRow(o) }
+                    Button { pickingTime = true; DriftPlatform.uiRefreshKick?() } label: {
+                        Text("Another time…").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+            .background(Theme.background)
+            #if !os(Android)
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+            #endif
+        }
+    }
+
+    func optionRow(_ o: FastingEndOption) -> some View {
+        Button { onPick(o.date) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Self.title(o)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                    Text(Self.subtitle(o)).font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+                Spacer()
+                Text(FastingService.formatHours(o.date.timeIntervalSince(fast.startDate)))
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(o.date.timeIntervalSince(fast.startDate) >= fast.targetSeconds ? Theme.deficit : Theme.textSecondary)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    static func title(_ o: FastingEndOption) -> String {
+        switch o.kind {
+        case .firstMeal: return "When I ate"
+        case .goal: return "When I hit my goal"
+        case .now: return "Just now"
+        }
+    }
+
+    static func subtitle(_ o: FastingEndOption) -> String {
+        let t = FastingView.dayTimeLabel(o.date, now: Date())
+        if let d = o.detail { return "\(d) · \(t)" }
+        return t
     }
 }
 

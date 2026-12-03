@@ -166,3 +166,50 @@ struct FastingFoodGuardTests {
         #expect(fired != nil)
     }
 }
+
+/// Ending a fast you forgot about: one-tap "when did it really end?" answers.
+struct FastingEndChoiceTests {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    func fast(hours: Int = 16) -> FastingSession { FastingSession(startedAt: start, targetMinutes: hours * 60) }
+
+    @Test func onlyAsksWhenWellPastTheGoal() {
+        let f = fast()
+        #expect(!FastingEndChoice.isOverdue(f, now: start.addingTimeInterval(17 * 3600)), "an hour over just ends")
+        #expect(FastingEndChoice.isOverdue(f, now: start.addingTimeInterval(19 * 3600)))
+    }
+
+    @Test func offersFirstMealThenGoalThenNow() {
+        let now = start.addingTimeInterval(26 * 3600)
+        let meal = start.addingTimeInterval(17 * 3600)
+        let opts = FastingEndChoice.options(for: fast(), now: now, firstMeal: ("Poha", meal))
+        #expect(opts.map(\.kind) == [.firstMeal, .goal, .now])
+        #expect(opts[0].date == meal && opts[0].detail == "Poha")
+        #expect(opts[1].date == start.addingTimeInterval(16 * 3600))
+    }
+
+    @Test func dropsTheGoalWhenTheMealSitsOnItAndIgnoresPreFastFood() {
+        let now = start.addingTimeInterval(26 * 3600)
+        let onGoal = FastingEndChoice.options(for: fast(), now: now, firstMeal: ("Idli", start.addingTimeInterval(16 * 3600 + 120)))
+        #expect(onGoal.map(\.kind) == [.firstMeal, .now])
+        let before = FastingEndChoice.options(for: fast(), now: now, firstMeal: ("Dinner", start.addingTimeInterval(-600)))
+        #expect(before.map(\.kind) == [.goal, .now])
+    }
+
+    @Test @MainActor func findsTheFirstRealMealAfterTheStartInTheDiary() throws {
+        let db = try AppDatabase.empty()
+        let iso = ISO8601DateFormatter()
+        let begin = Date().addingTimeInterval(-20 * 3600)
+        var meal = MealLog(date: DateFormatters.todayString, mealType: "breakfast")
+        try db.saveMealLog(&meal)
+        func log(_ name: String, _ kcal: Double, _ at: Date) throws {
+            var e = FoodEntry(mealLogId: meal.id ?? 0, foodName: name, servingSizeG: 100, servings: 1,
+                              calories: kcal, loggedAt: iso.string(from: at), date: DateFormatters.todayString)
+            try db.saveFoodEntry(&e)
+        }
+        try log("Black coffee", 2, begin.addingTimeInterval(3 * 3600))      // fast-safe: not a meal
+        try log("Poha", 250, begin.addingTimeInterval(17 * 3600))
+        try log("Dal rice", 520, begin.addingTimeInterval(19 * 3600))
+        let first = FastingEndChoice.firstMeal(after: begin, db: db)
+        #expect(first?.name == "Poha")
+    }
+}
