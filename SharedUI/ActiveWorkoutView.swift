@@ -32,7 +32,7 @@ struct ActiveWorkoutView: View {
     /// enough on Android: when this view is presented from inside another sheet
     /// (Coach chat → "start full body", AIChatView:168) every `dismiss()` in
     /// here is a silent no-op — device-verified 2026-08-18 on build 111 for the
-    /// close dialog AND for the plain in-content "Cancel Workout" button, so
+    /// close dialog AND for an in-content cancel button, so
     /// it's the stacked presentation that breaks, not dialog scope (#1219).
     /// The side effects still ran, which is the dangerous part: "Discard"
     /// cleared the session and left the user staring at the workout it had
@@ -74,13 +74,15 @@ struct ActiveWorkoutView: View {
     @State var activeRestExerciseID: UUID? = nil
     @State var activeRestSetID: UUID? = nil
     @State var workoutEnded = false  // prevents re-persisting after finish/cancel
-    @State var showingFinishOptions = false
     @State var showingCloseOptions = false
-    @State var templateName = ""
-    @State var showingTemplateName = false
-    @State var saveAsTemplateToggle = false
-    @State var favoriteAllToggle = false
+    /// Finish with nothing checked off / with unchecked sets — asks first.
+    @State var finishPrompt: FinishPrompt? = nil
     @State var showingCompletionSheet = false
+    /// Frozen at save so the summary doesn't keep ticking.
+    @State var finishedSeconds: Int? = nil
+    @State var finishedSetCount = 0
+    @State var templateSaved = false
+    @State var showingShareOptions = false
     @State var completionShareText = ""
     @State var completionMilestone: String? = nil
     // Send-to-friend (sharing): the finished workout's sets + inline picker
@@ -203,7 +205,7 @@ struct ActiveWorkoutView: View {
 
     @ViewBuilder private var finishButton: some View {
         if !exercises.isEmpty {
-            Button("Finish") { showingFinishOptions = true }.foregroundStyle(Theme.deficit)
+            Button("Finish") { requestFinish() }.foregroundStyle(Theme.deficit)
         }
     }
 
@@ -292,17 +294,6 @@ struct ActiveWorkoutView: View {
                     Button { showingExercisePicker = true } label: {
                         Text("Add Exercise").frame(maxWidth: .infinity)
                     }.buttonStyle(.bordered).tint(Theme.accent).padding(.horizontal, 12)
-
-                    if !exercises.isEmpty {
-                        Button { showingFinishOptions = true } label: {
-                            Text("Finish").frame(maxWidth: .infinity)
-                        }.buttonStyle(.borderedProminent).tint(Theme.accent).padding(.horizontal, 12)
-
-                        Button("Cancel Workout", role: .destructive) {
-                            workoutEnded = true
-                            WorkoutService.clearSession(); stopTimers(); closeSheet()
-                        }.font(.caption).padding(.top, 4)
-                    }
                 }.padding(.top, 8).padding(.bottom, 24)
             }
             // SkipUI bridges scrollDismissesKeyboard to a Compose nested-scroll
@@ -355,100 +346,26 @@ struct ActiveWorkoutView: View {
                 }
                 Button("Let me fix it", role: .cancel) { sanityPrompt = nil }
             }
-            .sheet(isPresented: $showingFinishOptions) {
-                NavigationStack {
-                    ScrollView {
-                    VStack(spacing: 20) {
-                        Image(systemName: sym("checkmark.circle.fill"))
-                            .font(.system(size: Theme.FontSize.display4))
-                            .foregroundStyle(Theme.deficit)
-                            .padding(.top, 24)
-
-                        Text("Nice work!").font(.title2.weight(.bold))
-
-                        // Workout summary
-                        HStack(spacing: 16) {
-                            VStack(spacing: 2) {
-                                WorkoutClockLabel(startTime: startTime, style: .summaryStat)
-                                Text("Duration").font(.caption2).foregroundStyle(Theme.textTertiary)
-                            }
-                            Divider().frame(height: 28)
-                            VStack(spacing: 2) {
-                                Text("\(exercises.count)").font(.title3.weight(.bold).monospacedDigit())
-                                Text("Exercises").font(.caption2).foregroundStyle(Theme.textTertiary)
-                            }
-                            Divider().frame(height: 28)
-                            VStack(spacing: 2) {
-                                let totalSets = exercises.flatMap(\.sets).filter(\.done).count
-                                Text("\(totalSets)").font(.title3.weight(.bold).monospacedDigit())
-                                Text("Sets").font(.caption2).foregroundStyle(Theme.textTertiary)
-                            }
-                        }
-                        .card()
-
-                        // Save as template toggle
-                        Toggle(isOn: $saveAsTemplateToggle) {
-                            Label("Save as template", systemImage: sym("doc.on.doc"))
-                                .font(.subheadline)
-                        }
-                        .tint(Theme.accent)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
-
-                        // Favorite all exercises toggle
-                        Toggle(isOn: $favoriteAllToggle) {
-                            Label("Favorite all exercises", systemImage: sym("star"))
-                                .font(.subheadline)
-                        }
-                        .tint(Theme.fatYellow)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
-
-                        if saveAsTemplateToggle {
-                            TextField("Template name", text: $templateName)
-                                .textFieldStyle(.plain)
-                                .font(.subheadline)
-                                .padding(12)
-                                .background(Theme.cardBackgroundElevated, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
-                        }
-
-                        Button {
-                            showingFinishOptions = false
-                            if favoriteAllToggle {
-                                for ex in exercises where !ex.isWarmupExercise {
-                                    if !WorkoutService.exerciseFavorites.contains(ex.name) {
-                                        WorkoutService.toggleExerciseFavorite(ex.name)
-                                    }
-                                }
-                            }
-                            saveWorkout(andDismiss: !saveAsTemplateToggle)
-                            if saveAsTemplateToggle {
-                                saveAsTemplate(name: templateName.isEmpty ? workoutName : templateName)
-                                onComplete(); closeSheet()
-                            }
-                        } label: {
-                            Text("Save Workout").font(.headline).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent).tint(Theme.accent)
-                        .padding(.bottom, 16)
+            // Finish saves straight away; it only asks when the log looks
+            // unfinished (nothing checked off, or sets left unchecked).
+            .confirmationDialog(
+                finishPrompt?.title ?? "",
+                isPresented: Binding(get: { finishPrompt != nil },
+                                     set: { if !$0 { finishPrompt = nil } }),
+                titleVisibility: .visible
+            ) {
+                if finishPrompt == .nothingLogged {
+                    Button("Discard workout", role: .destructive) {
+                        finishPrompt = nil
+                        workoutEnded = true
+                        WorkoutService.clearSession(); stopTimers(); closeSheet()
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 20)
-                    }  // ScrollView
-                    .background(Theme.background)
-                    // Same Android focus-starvation reason as the main ScrollView
-                    // above — this sheet holds the template-name TextField.
-                    #if !os(Android)
-                    .scrollDismissesKeyboard(.interactively)
-                    #endif
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Back") { showingFinishOptions = false }
-                        }
-                    }
+                } else {
+                    Button("Finish workout") { finishPrompt = nil; saveWorkout() }
                 }
-                .presentationDetents([.fraction(0.75), .large])
+                Button("Keep going", role: .cancel) { finishPrompt = nil }
+            } message: {
+                Text(finishPrompt?.message ?? "")
             }
             .sheet(isPresented: $showingCompletionSheet) {
                 // Dismiss everything when completion sheet closes
@@ -582,69 +499,100 @@ struct ActiveWorkoutView: View {
     // trailing child rather than growing the sheet — which collapsed "Done"
     // to an unreadable pink sliver (#1076). A long share text (many
     // exercises) or a long recipient list overflows any fixed detent.
+    /// The one screen after Finish (operator 2026-12-02: saving was "a pretty
+    /// busy screen and a lot of finish done buttons"). The workout is ALREADY
+    /// saved — this is a summary you swipe away: stats, Share, Save as
+    /// template, and where it was shared. No Done pill (tenet 15).
     private func completionSheet() -> some View {
-        let card = VStack(spacing: 20) {
-            if let milestone = completionMilestone {
-                Text("🎉").font(.system(size: Theme.FontSize.display4))
-                Text(milestone).font(.title2.weight(.bold))
-            } else {
-                Text("💪").font(.system(size: Theme.FontSize.display4))
-                Text("Workout Complete").font(.title2.weight(.bold))
+        let card = VStack(spacing: 18) {
+            VStack(spacing: 6) {
+                Text(completionMilestone != nil ? "🎉" : "💪").font(.system(size: Theme.FontSize.display3))
+                Text(completionMilestone ?? "Workout saved").font(.title2.weight(.bold))
+                Text(workoutName).font(.subheadline).foregroundStyle(Theme.textSecondary)
             }
+            .padding(.top, 8)
 
-            Text(completionShareText)
-                .font(.subheadline).foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-
-            #if canImport(UIKit)
-            Button {
-                // ShareLink(item:) snapshots the @State at render time (#967) —
-                // UIActivityViewController reads the text at tap time so it's
-                // always populated (mirrors WorkoutDetailView's ShareSheet pattern).
-                let vc = UIActivityViewController(
-                    activityItems: [completionShareText], applicationActivities: nil)
-                if let scene = UIApplication.shared.connectedScenes
-                       .compactMap({ $0 as? UIWindowScene }).first,
-                   let root = (scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first)?.rootViewController {
-                    // #1023: the completion sheet is already presented from `root`, so
-                    // presenting the share sheet from root silently no-ops. Walk to the
-                    // top-most presented controller and present from there.
-                    var top = root
-                    while let presented = top.presentedViewController { top = presented }
-                    top.present(vc, animated: true)
+            HStack(spacing: 0) {
+                if let secs = finishedSeconds {
+                    summaryStat(formatWorkoutDuration(secs), "Duration")
                 }
-            } label: {
-                Label("Share", systemImage: sym("square.and.arrow.up")).frame(maxWidth: .infinity)
+                summaryStat("\(exercises.count)", "Exercises")
+                summaryStat("\(finishedSetCount)", "Sets")
             }
-            .buttonStyle(.bordered)
-            #else
-            // Android: the text is final before this sheet presents, so
-            // ShareLink's render-time snapshot (#967) can't bite here.
-            ShareLink(item: completionShareText) {
-                Label("Share", systemImage: sym("square.and.arrow.up")).frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
+
+            HStack(spacing: 10) {
+                shareButton
+                Button {
+                    guard !templateSaved else { return }
+                    saveAsTemplate(name: workoutName)
+                    templateSaved = true
+                    DriftPlatform.uiRefreshKick?()
+                } label: {
+                    Label(templateSaved ? "Template saved" : "Save as template",
+                          systemImage: sym(templateSaved ? "checkmark.circle.fill" : "doc.on.doc"))
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(templateSaved ? Theme.deficit : Theme.accent)
             }
-            .buttonStyle(.bordered)
-            #endif
 
             friendShareSection
-
-            Button("Done") { showingCompletionSheet = false }
-                .buttonStyle(.borderedProminent).tint(Theme.accent)
-                .frame(maxWidth: .infinity)
         }
-        .padding(24)
+        .padding(.horizontal, 20).padding(.vertical, 16)
 
         #if os(Android)
         return ScrollView { card }
-            .presentationDetents([.fraction(0.75), .large])
+            .presentationDetents([.fraction(0.6), .large])
             .background(Theme.background)
         #else
-        // iOS scrolls too since the friend picker joined the sheet — a long
-        // recipient list overflows any fixed detent. `.medium` stays the
-        // resting height; `.large` gives the list room.
         return ScrollView { card }
             .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
             .background(Theme.background)
+        #endif
+    }
+
+    private func summaryStat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.title3.weight(.bold).monospacedDigit())
+            Text(label).font(.caption2).foregroundStyle(Theme.textTertiary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var shareButton: some View {
+        #if canImport(UIKit)
+        Button {
+            // ShareLink(item:) snapshots the @State at render time (#967) —
+            // UIActivityViewController reads the text at tap time so it's
+            // always populated (mirrors WorkoutDetailView's ShareSheet pattern).
+            let vc = UIActivityViewController(
+                activityItems: [completionShareText], applicationActivities: nil)
+            if let scene = UIApplication.shared.connectedScenes
+                   .compactMap({ $0 as? UIWindowScene }).first,
+               let root = (scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first)?.rootViewController {
+                // #1023: present from the top-most controller — the summary
+                // sheet is already presented from root.
+                var top = root
+                while let presented = top.presentedViewController { top = presented }
+                top.present(vc, animated: true)
+            }
+        } label: {
+            Label("Share", systemImage: sym("square.and.arrow.up"))
+                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered).tint(Theme.accent)
+        #else
+        // Android: the text is final before this sheet presents, so
+        // ShareLink's render-time snapshot (#967) can't bite here.
+        ShareLink(item: completionShareText) {
+            Label("Share", systemImage: sym("square.and.arrow.up"))
+                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered).tint(Theme.accent)
         #endif
     }
 
@@ -1623,83 +1571,94 @@ struct ActiveWorkoutView: View {
     @ViewBuilder
     private var friendShareSection: some View {
         if SharingService.shared.isSignedIn {
-            Divider().overlay(Theme.separatorFaint)
-
-            // Automatic, with an escape hatch (operator 2026-07-29): both ON by
-            // default, flip either off for a session you're only testing. The
-            // switches persist, so someone who always wants coach-only gets it
-            // without touching this again.
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle(isOn: Binding(
-                    get: { shareToFriends },
-                    set: { shareToFriends = $0; Preferences.shareWorkoutsWithFriends = $0 }
-                )) {
-                    Text("Share with friends").font(.caption)
+            VStack(alignment: .leading, spacing: 10) {
+                // Say where it went in one line; the switches (which steer
+                // future workouts) and the one-off send sit behind it.
+                Button {
+                    withAnimation { showingShareOptions.toggle() }
+                    DriftPlatform.uiRefreshKick?()
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(sharingSummary)
+                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        Image(systemName: sym(showingShareOptions ? "chevron.up" : "chevron.down"))
+                            .font(.caption2.weight(.semibold)).foregroundStyle(Theme.textTertiary)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .tint(Theme.accent)
+                .buttonStyle(.plain)
 
-                Toggle(isOn: Binding(
-                    get: { shareToCoaches },
-                    set: { shareToCoaches = $0; Preferences.shareWorkoutsWithCoaches = $0 }
-                )) {
-                    Text("Share with my coach").font(.caption)
-                }
-                .tint(Theme.accent)
-
-                // Only when there IS a public profile — i.e. only once this
-                // person publishes a global board. Showing it otherwise would
-                // advertise strangers as an audience they never opted into
-                // (operator 2026-07-30: "give people option to keep their rehab
-                // session private... it's fine to share with coach").
-                if Preferences.shareStatsWithFriends {
+                if showingShareOptions {
+                    // Automatic, with an escape hatch (operator 2026-07-29):
+                    // both ON by default; the switches persist.
                     Toggle(isOn: Binding(
-                        get: { showOnPublicProfile },
-                        set: { showOnPublicProfile = $0
-                               Preferences.showWorkoutsOnPublicProfile = $0 }
-                    )) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Show on my public profile").font(.caption)
-                            Text(showOnPublicProfile
-                                 ? "Strangers who find you on a leaderboard can see this"
-                                 : "Friends and your coach only")
-                                .font(.caption2).foregroundStyle(Theme.textTertiary)
+                        get: { shareToFriends },
+                        set: { shareToFriends = $0; Preferences.shareWorkoutsWithFriends = $0 }
+                    )) { Text("Share workouts with friends").font(.caption) }
+                    .tint(Theme.accent)
+                    Toggle(isOn: Binding(
+                        get: { shareToCoaches },
+                        set: { shareToCoaches = $0; Preferences.shareWorkoutsWithCoaches = $0 }
+                    )) { Text("Share workouts with my coach").font(.caption) }
+                    .tint(Theme.accent)
+                    // Only once this person has a public profile (operator
+                    // 2026-07-30) — otherwise it advertises strangers as an
+                    // audience they never opted into.
+                    if Preferences.shareStatsWithFriends {
+                        Toggle(isOn: Binding(
+                            get: { showOnPublicProfile },
+                            set: { showOnPublicProfile = $0
+                                   Preferences.showWorkoutsOnPublicProfile = $0 }
+                        )) { Text("Show on my public profile").font(.caption) }
+                        .tint(Theme.accent)
+                    }
+                    if !friendSendMode {
+                        Button { friendSendMode = true; DriftPlatform.uiRefreshKick?() } label: {
+                            Label("Send to someone specific", systemImage: sym("paperplane.fill"))
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Theme.accent)
+                    } else {
+                        FriendSharePicker { c in
+                            try await SharingService.shared.shareCompletedWorkout(
+                                to: c.profile.id, workoutName: workoutName, sets: completedSets)
+                        } onSent: { _ in
+                            FeatureUsage.record(TelemetryEvent.workoutShared)
                         }
                     }
-                    .tint(Theme.accent)
-                }
-
-                // Say where it went. Automatic sharing that stays silent about
-                // its recipients is the kind of thing people resent finding out
-                // about later.
-                if let broadcast = broadcastResult {
-                    Text(broadcast.summary)
-                        .font(.caption2).foregroundStyle(Theme.textTertiary)
-                } else if !shareToFriends && !shareToCoaches {
-                    Text("This workout stays private.")
-                        .font(.caption2).foregroundStyle(Theme.textTertiary)
                 }
             }
-
-            if !friendSendMode {
-                Button {
-                    friendSendMode = true
-                } label: {
-                    Label("Send to someone specific", systemImage: sym("paperplane.fill"))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered).tint(Theme.chartTrend)
-            } else {
-                FriendSharePicker { c in
-                    try await SharingService.shared.shareCompletedWorkout(
-                        to: c.profile.id, workoutName: workoutName, sets: completedSets)
-                } onSent: { _ in
-                    FeatureUsage.record(TelemetryEvent.workoutShared)
-                }
-            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
         }
     }
 
-    private func saveWorkout(andDismiss: Bool = true) {
+    /// Where this workout went, in words — automatic sharing that stays
+    /// silent about its recipients is what people resent finding out later.
+    private var sharingSummary: String {
+        if !shareToFriends && !shareToCoaches { return "This workout stays private." }
+        if let broadcast = broadcastResult { return broadcast.summary }
+        if shareToFriends && shareToCoaches { return "Sharing with your friends and coach…" }
+        return shareToFriends ? "Sharing with your friends…" : "Sharing with your coach…"
+    }
+
+    /// Finish: save now, unless the log looks unfinished.
+    func requestFinish() {
+        let all = exercises.flatMap(\.sets)
+        let done = all.filter(\.done).count
+        let entered = all.filter { !$0.done && !$0.reps.isEmpty }.count
+        if done == 0 && entered == 0 {
+            finishPrompt = .nothingLogged
+        } else if done > 0 && entered > 0 {
+            finishPrompt = .unchecked(entered)
+        } else {
+            saveWorkout()
+        }
+    }
+
+    private func saveWorkout() {
         FeatureUsage.record(TelemetryEvent.workoutFinished)
         // Before `workoutEnded` shuts the persist path down (#1169).
         syncNotesToTemplate()
@@ -1758,47 +1717,50 @@ struct ActiveWorkoutView: View {
                                          weightLbs: $0.weightLbs, reps: $0.reps,
                                          isWarmup: $0.isWarmup)
             }
-            if andDismiss {
-                // Share it without making the user pick recipients every session.
-                // Fire-and-forget: the workout is already saved locally, so a
-                // network failure here must not read as a failed save.
-                let sharedName = workout.name
-                let sharedSets = completedSets
-                Task { @MainActor in
-                    let result = await WorkoutBroadcast.send(
-                        workoutName: sharedName, sets: sharedSets,
-                        toFriends: shareToFriends, toCoaches: shareToCoaches,
-                        publicVisible: showOnPublicProfile)
-                    if result.sentAnything {
-                        broadcastResult = result
-                        FeatureUsage.record(TelemetryEvent.workoutShared)
-                    }
-                    // A new heaviest set is the change people expect on a board
-                    // straight away, and the lift half reads only the local
-                    // store — so this publishes past the daily gate. Shared
-                    // path, so Android gets it without separate wiring.
-                    await SocialSync.afterWorkoutSaved()
+            finishedSeconds = pastDate != nil ? nil : Int(Date().timeIntervalSince(startTime))
+            finishedSetCount = allSets.count
+            // Share it without making the user pick recipients every session.
+            // Fire-and-forget: the workout is already saved locally, so a
+            // network failure here must not read as a failed save.
+            let sharedName = workout.name
+            let sharedSets = completedSets
+            Task { @MainActor in
+                let result = await WorkoutBroadcast.send(
+                    workoutName: sharedName, sets: sharedSets,
+                    toFriends: shareToFriends, toCoaches: shareToCoaches,
+                    publicVisible: showOnPublicProfile)
+                // Always record it, so the summary line settles from
+                // "Sharing…" to where it actually went (or "Not shared").
+                broadcastResult = result
+                DriftPlatform.uiRefreshKick?()
+                if result.sentAnything {
+                    FeatureUsage.record(TelemetryEvent.workoutShared)
                 }
-
-                // #938: share the PERSISTED workout via the same builder History
-                // uses — the old inline snapshot could render an empty summary
-                // (e.g. when no set rows qualified) while History looked fine.
-                completionShareText = (try? WorkoutService.shareText(forWorkoutId: wid, unit: Preferences.weightUnit))
-                    ?? "\u{1F4AA} \(workout.name)"
-
-                // Check milestone
-                if let count = try? WorkoutService.totalWorkoutCount() {
-                    let milestones = [1, 5, 10, 25, 50, 100, 150, 200, 250, 300, 500]
-                    if milestones.contains(count) {
-                        completionMilestone = count == 1 ? "First workout!" : "Workout #\(count)!"
-                    }
-                }
-                #if DRIFT_IOS_APP
-                // #premium-polish: finishing a workout was a silent moment.
-                Haptics.celebrate()
-                #endif
-                showingCompletionSheet = true
+                // A new heaviest set is the change people expect on a board
+                // straight away, and the lift half reads only the local
+                // store — so this publishes past the daily gate. Shared
+                // path, so Android gets it without separate wiring.
+                await SocialSync.afterWorkoutSaved()
             }
+
+            // #938: share the PERSISTED workout via the same builder History
+            // uses — the old inline snapshot could render an empty summary
+            // (e.g. when no set rows qualified) while History looked fine.
+            completionShareText = (try? WorkoutService.shareText(forWorkoutId: wid, unit: Preferences.weightUnit))
+                ?? "\u{1F4AA} \(workout.name)"
+
+            // Check milestone
+            if let count = try? WorkoutService.totalWorkoutCount() {
+                let milestones = [1, 5, 10, 25, 50, 100, 150, 200, 250, 300, 500]
+                if milestones.contains(count) {
+                    completionMilestone = count == 1 ? "First workout!" : "Workout #\(count)!"
+                }
+            }
+            #if DRIFT_IOS_APP
+            // #premium-polish: finishing a workout was a silent moment.
+            Haptics.celebrate()
+            #endif
+            showingCompletionSheet = true
         } catch { Log.app.error("Save workout: \(error.localizedDescription)") }
     }
 
@@ -1846,7 +1808,7 @@ private func formatWorkoutDuration(_ s: Int) -> String {
 /// Elapsed workout clock. Re-syncs from the wall clock on appear, on
 /// foregrounding, and when the parent rebases `startTime` (session restore).
 struct WorkoutClockLabel: View {
-    enum Style { case headerLabel, summaryStat }
+    enum Style { case headerLabel }
     @Environment(\.scenePhase) var scenePhase
     let startTime: Date
     let style: Style
@@ -1875,8 +1837,6 @@ struct WorkoutClockLabel: View {
             #else
             Label(formatWorkoutDuration(elapsed), systemImage: sym("clock"))
             #endif
-        case .summaryStat:
-            Text(formatWorkoutDuration(elapsed)).font(.title3.weight(.bold).monospacedDigit())
         }
     }
 
@@ -2116,5 +2076,27 @@ final class SecondTicker {
         #else
         timer?.invalidate(); timer = nil
         #endif
+    }
+}
+
+/// Why Finish paused to ask, and what it says.
+enum FinishPrompt: Equatable {
+    /// No set checked off and nothing typed — there's nothing to save.
+    case nothingLogged
+    /// Some sets done, `n` more typed in but never checked off.
+    case unchecked(Int)
+
+    var title: String {
+        switch self {
+        case .nothingLogged: return "Nothing logged yet"
+        case .unchecked: return "Finish workout?"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .nothingLogged: return "No sets are filled in, so there's nothing to save."
+        case .unchecked(let n): return "\(n) set\(n == 1 ? " isn't" : "s aren't") checked off — only checked sets are saved."
+        }
     }
 }
