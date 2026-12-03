@@ -38,6 +38,7 @@ public enum FoodService {
         }
         let usedNames = (try? AppDatabase.shared.fetchUsedFoodNames()) ?? []
         results = rerankPreservingMatchQuality(results, query: corrected,
+                                               synonym: expanded != corrected ? expanded : nil,
                                                boostKeywords: boostKeywords, usedNames: usedNames)
 
         // Track queries that return no local results — used for food DB prioritization
@@ -59,12 +60,21 @@ public enum FoodService {
     /// beats "it's dinner, so curry" (field report 2026-07-10). Stable:
     /// equal-key rows keep their DB order.
     /// `nonisolated` + pure so Tier-0 can pin the invariant without a DB.
+    ///
+    /// `synonym` (the query's synonym expansion, "curd" → "yogurt") counts as
+    /// the query for match tiers: a bare "curd" means plain curd, so "Yogurt"
+    /// is an exact match and beats the "Curd Rice" prefix match. Without it
+    /// the plain food only surfaced before 11 AM, when "yogurt" happened to be
+    /// a breakfast boost keyword.
     nonisolated static func rerankPreservingMatchQuality(
-        _ results: [Food], query: String, boostKeywords: [String],
+        _ results: [Food], query: String, synonym: String? = nil, boostKeywords: [String],
         usedNames: Set<String> = []
     ) -> [Food] {
-        let q = query.lowercased()
+        let terms = [query.lowercased()] + (synonym.map { [$0.lowercased()] } ?? [])
         func tier(_ f: Food) -> Int {
+            terms.map { tier(f, $0) }.min() ?? 3
+        }
+        func tier(_ f: Food, _ q: String) -> Int {
             let name = f.name.lowercased()
             if name == q { return 0 }
             // #1031: a parenthetical/comma VARIANT of the exact term ("Tofu (firm)",

@@ -203,6 +203,21 @@ final class FoodSearchGoldSetTests: XCTestCase {
 
     // MARK: - #930: boost is tier-bound (pure, no DB)
 
+    /// A bare synonym query means the plain food, at any hour: "curd" must put
+    /// Yogurt above Curd Rice even when "yogurt" isn't a time-of-day boost
+    /// (it used to flip at 11 AM — the gold set failed every afternoon).
+    func testSynonymExactMatchBeatsQueryPrefixCompoundsAtAnyHour() {
+        let rows = ["Curd Rice", "Curd dressing", "Curd mint dip", "Greek Yogurt", "Yogurt"]
+            .map { Food(name: $0, category: "Test", servingSize: 100, servingUnit: "g", calories: 100) }
+        for boost in [["yogurt"], ["chicken", "rice"], ["protein"]] {
+            let out = FoodService.rerankPreservingMatchQuality(rows, query: "curd", synonym: "yogurt",
+                                                               boostKeywords: boost)
+            XCTAssertEqual(out.first?.name, "Yogurt", "boost \(boost)")
+        }
+        let noSynonym = FoodService.rerankPreservingMatchQuality(rows, query: "curd", boostKeywords: [])
+        XCTAssertEqual(noSynonym.first?.name, "Curd Rice", "without a synonym, the query's own prefix match leads")
+    }
+
     func testRerankNeverLiftsBoostedDishAboveExactMatch() {
         // DB order deliberately has the dish first (as if use_count promoted
         // it) and the boost keyword matches the dish — the exact match must
