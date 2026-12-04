@@ -59,7 +59,7 @@ struct PhotoLogCaptureView: View {
                     PhotoLogSettingsView()
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") { showingSettings = false }
+                                CloseButton { showingSettings = false }
                             }
                         }
                 }

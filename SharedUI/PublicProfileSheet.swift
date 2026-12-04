@@ -111,11 +111,11 @@ struct PublicProfileSheet: View {
     // Android (#1089).
     var chrome: some View {
         HStack {
-            Button("Close") { dismiss() }.foregroundStyle(Theme.accent)
+            CloseButton(inContent: true) { dismiss() }
             Spacer()
             Text("Profile").font(.headline)
             Spacer()
-            Text("Close").font(.body).foregroundStyle(.clear)
+            Color.clear.frame(width: 44, height: 44)
         }
         .padding(.top, 12)
     }

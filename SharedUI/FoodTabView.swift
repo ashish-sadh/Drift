@@ -428,7 +428,7 @@ struct FoodTabView: View {
                         ZStack {
                             Text("Select Date").font(.headline)
                             HStack {
-                                Button("Done") { showingDatePicker = false }.foregroundStyle(Theme.accent)
+                                CloseButton(inContent: true) { showingDatePicker = false }
                                 Spacer()
                                 Button("Today") {
                                     viewModel.goToDate(Date())

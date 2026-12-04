@@ -60,7 +60,7 @@ struct ExerciseBrowserView: View {
                 ZStack {
                     Text("Exercise Database").font(.headline)
                     HStack {
-                        Button("Done") { dismiss() }.foregroundStyle(Theme.accent)
+                        CloseButton(inContent: true) { dismiss() }
                         Spacer()
                         Button { showingCustom = true } label: {
                             Image(systemName: sym("plus.circle.fill")).foregroundStyle(Theme.accent)

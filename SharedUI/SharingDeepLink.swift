@@ -43,12 +43,12 @@ struct InviteShareSheet: View {
             // In-content chrome: a nav bar in a sheet reserves a dead band on
             // Android (#1089).
             HStack {
-                Button("Close") { dismiss() }.foregroundStyle(Theme.accent)
+                CloseButton(inContent: true) { dismiss() }
                 Spacer()
                 Text("Invite").font(.headline)
                 Spacer()
                 // Balances the row so the title stays centred.
-                Text("Close").font(.body).foregroundStyle(.clear)
+                Color.clear.frame(width: 44, height: 44)
             }
 
             Text(String(username.prefix(1)).uppercased())

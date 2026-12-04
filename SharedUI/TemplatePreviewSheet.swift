@@ -34,7 +34,7 @@ struct TemplatePreviewSheet: View {
                     ZStack {
                         Text(template.name).font(.headline)
                         HStack {
-                            Button("Close") { onDismiss() }.toolbarPillChrome()
+                            CloseButton(inContent: true) { onDismiss() }
                             Spacer()
                         }
                     }
@@ -102,18 +102,16 @@ struct TemplatePreviewSheet: View {
                         }
                         .buttonStyle(.borderedProminent).tint(Theme.accent)
 
-                        HStack(spacing: 12) {
+                        // Secondary actions as one row of quiet tiles — three
+                        // differently-tinted full-width pills read busy
+                        // (operator 2026-12-04: "be modern about layouts").
+                        HStack(spacing: 10) {
                             Button {
                                 onEditTemplate(template)
                             } label: {
-                                Label("Edit", systemImage: "pencil").frame(maxWidth: .infinity)
-                            }.buttonStyle(.bordered)
-                            // iOS's tintless .bordered reads gray-fill/blue-text;
-                            // SkipUI's default tonal tint reads near-black — pin
-                            // it to blue so the hierarchy matches.
-                            #if os(Android)
-                            .tint(.blue)
-                            #endif
+                                TemplateActionTile(title: "Edit", systemImage: sym("pencil"))
+                            }
+                            .buttonStyle(.plain)
 
                             Button {
                                 if let tid = template.id {
@@ -122,22 +120,20 @@ struct TemplatePreviewSheet: View {
                                     onReload()
                                 }
                             } label: {
-                                Label(template.isFavorite ? "Unfavorite" : "Favorite",
-                                      systemImage: sym(template.isFavorite ? "star.slash" : "star"))
-                                    .frame(maxWidth: .infinity)
-                            }.buttonStyle(.bordered).tint(Theme.fatYellow)
-                        }
+                                TemplateActionTile(title: template.isFavorite ? "Unfavorite" : "Favorite",
+                                                   systemImage: sym(template.isFavorite ? "star.slash" : "star"))
+                            }
+                            .buttonStyle(.plain)
 
-                        // Friends sharing (#sharing): assign/send this template
-                        // to a friend. Pushed (not sheet) so it never stacks a
-                        // presentation modifier on this sheet.
-                        NavigationLink {
-                            ShareTemplateSheet(template: template)
-                        } label: {
-                            Label("Send to a friend", systemImage: sym("paperplane.fill"))
-                                .frame(maxWidth: .infinity)
+                            // Friends sharing (#sharing): pushed (not a sheet) so
+                            // it never stacks a presentation on this sheet.
+                            NavigationLink {
+                                ShareTemplateSheet(template: template)
+                            } label: {
+                                TemplateActionTile(title: "Send", systemImage: sym("paperplane.fill"))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.bordered).tint(Theme.chartTrend)
 
                         Button(role: .destructive) {
                             if let tid = template.id {
@@ -158,7 +154,7 @@ struct TemplatePreviewSheet: View {
             #if !os(Android)
             .navigationTitle(template.name).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { onDismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { onDismiss() } }
             }
             #endif
         }
@@ -181,5 +177,29 @@ struct TemplatePreviewSheet: View {
         #else
         .presentationDetents([.medium, .large])
         #endif
+    }
+}
+
+/// A compact icon-over-label action in a soft card — the template sheet's
+/// secondary actions, one row instead of a stack of tinted pills.
+struct TemplateActionTile: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(height: 22)   // glyphs differ in height; keep tiles even
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
+        .contentShape(Rectangle())
     }
 }

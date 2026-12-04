@@ -64,7 +64,7 @@ struct CoachMeView: View {
             // In-content chrome (#1089): a nav bar in a sheet reserves a dead
             // band on Android.
             HStack {
-                Button("Close") { dismiss() }.foregroundStyle(Theme.accent)
+                CloseButton(inContent: true) { dismiss() }
                 Spacer()
                 Text("Coach").font(.headline)
                 Spacer()
