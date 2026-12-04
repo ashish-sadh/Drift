@@ -28,6 +28,18 @@ import DriftCore
 struct VoiceLogSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var viewModel: VoiceLogViewModel
+    /// A different example each time the sheet opens (operator 2026-12-04:
+    /// don't keep showing "dal, rice and two rotis").
+    @State private var placeholder = [
+        "poha and a cup of chai",
+        "2 eggs, toast and coffee",
+        "paneer wrap and a lassi",
+        "half plate chicken biryani",
+        "oats with banana and honey",
+        "masala dosa with sambar",
+        "greek yogurt and berries",
+    ].randomElement() ?? "what you ate"
+
     /// Buffer for the "Describe your meal" field. Kept as view state so a
     /// parse error → "Try again" returns the user here with text intact;
     /// dictation fills the same buffer (#935: type or speak, one input).
@@ -76,19 +88,19 @@ struct VoiceLogSheet: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // #966: the Cancel/Continue bar rides above the keyboard as a bottom
+        // #966: the Continue bar rides above the keyboard as a bottom
         // safe-area inset on THIS full-height container, which owns the
         // keyboard avoidance directly — insetting the inner typingView left it
         // short. Only the typing phase shows it; other phases carry their own
         // in-flow action rows.
         .safeAreaInset(edge: .bottom) {
             // In-flow bar only when the keyboard is DOWN. While typing, the
-            // keyboard accessory toolbar carries Cancel/Continue (#966), so
+            // keyboard accessory toolbar carries Continue (#966), so
             // hiding this avoids a duplicate row stacked at the same spot.
             if case .typing = viewModel.phase, !fieldFocused { typingBottomBar }
             // While the keyboard is UP, this sheet's keyboard safe area
             // undershoots by roughly the accessory bar (#966 note below), so
-            // the accessory Cancel/Continue rendered ON TOP of the text field
+            // the accessory Continue rendered ON TOP of the text field
             // (field report 2026-07-09). A spacer the accessory's height
             // lifts the field clear.
             if case .typing = viewModel.phase, fieldFocused {
@@ -122,7 +134,6 @@ struct VoiceLogSheet: View {
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 if case .typing = viewModel.phase {
-                    Button("Cancel") { dismiss() }
                     Spacer()
                     Button {
                         Task { await viewModel.submitTyped(draft) }
@@ -158,7 +169,7 @@ struct VoiceLogSheet: View {
                     .font(.headline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
 
-                Text("Type or speak what you ate — e.g. \u{201C}dal, rice and two rotis.\u{201D} I'll break it into items you can confirm.")
+                Text("Type or speak what you ate. I'll break it into items you can confirm.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -168,7 +179,7 @@ struct VoiceLogSheet: View {
             // One input, two ways in (#935): type, or tap the mic to dictate
             // into the same field.
             HStack(spacing: 10) {
-                TextField("dal, rice and two rotis", text: $draft, axis: .vertical)
+                TextField(placeholder, text: $draft, axis: .vertical)
                     .font(.body)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1...4)
@@ -200,17 +211,14 @@ struct VoiceLogSheet: View {
         }
     }
 
-    // Cancel/Continue row for the typing phase. #966: this is applied as a
+    // Continue row for the typing phase (the sheet closes by swipe — no
+    // Cancel pill, tenet 15). #966: this is applied as a
     // bottom safe-area inset on the OUTER body container (not on typingView),
     // so the FULL-HEIGHT, keyboard-aware view owns the inset and the row
     // reliably rides ABOVE the keyboard. Insetting the inner typingView left
     // it ~26pt short — still under the keyboard's QuickType suggestion bar.
     @ViewBuilder private var typingBottomBar: some View {
         HStack(spacing: 12) {
-            Button("Cancel") { dismiss() }
-                .buttonStyle(.bordered)
-                .tint(Theme.textPrimary)
-
             Button {
                 Task { await viewModel.submitTyped(draft) }
             } label: {
@@ -256,10 +264,6 @@ struct VoiceLogSheet: View {
             Spacer()
 
             HStack(spacing: 12) {
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.textPrimary)
-
                 Button {
                     viewModel.stopListening()
                 } label: {
@@ -306,8 +310,6 @@ struct VoiceLogSheet: View {
                 .padding(.horizontal, 32)
             Spacer()
             HStack(spacing: 12) {
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.bordered)
                 Button {
                     viewModel.start()  // back to the Describe field, draft intact
                 } label: {

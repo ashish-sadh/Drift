@@ -93,6 +93,7 @@ struct ContentView: View {
             .background(Theme.background.ignoresSafeArea())
             .sheet(item: $pendingLogMeal) { request in
                 LogMealSheet(initialMode: request.mode, date: request.date)
+                    .presentationDragIndicator(.visible)   // swipe down to close (tenet 15)
             }
             .onReceive(NotificationCenter.default.publisher(for: .navigateToTab)) { notification in
                 if let tab = notification.userInfo?["tab"] as? Int,
