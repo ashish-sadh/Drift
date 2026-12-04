@@ -22,9 +22,15 @@ struct PhotoLogCaptureView: View {
     @State private var libraryLoadError: String? = nil
     @State private var showingSettings = false
 
-    private var hasKey: Bool {
-        CloudVisionProvider.allCases.contains { CloudVisionKey.has(provider: $0) }
-    }
+    /// The SAME rule the send path uses (`PhotoLogFlowView.makeService`): a
+    /// key for the SELECTED provider. Checking "any provider" made the banner
+    /// say "Photo sent to Google" while the photo actually went to Drift's
+    /// cloud — a leftover Claude/OpenAI key with Gemini selected and no
+    /// Gemini key (field report 2026-12-04).
+    private var hasKey: Bool { PhotoLogTool.hasBYOKKey }
+
+    /// End a pricing line with exactly one period ("…billing." not "…billing..").
+    static func sentence(_ s: String) -> String { s.hasSuffix(".") ? s : s + "." }
 
     /// No BYOK key, but Drift's built-in cloud can read the photo — the
     /// zero-setup path. The banner still names where the photo goes.
@@ -122,7 +128,7 @@ struct PhotoLogCaptureView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "cloud").foregroundStyle(Theme.textTertiary)
                 if hasKey {
-                    Text("Photo sent to \(Preferences.photoLogProvider.displayName) · \(Preferences.photoLogProvider.pricingLine). Your key, your data.")
+                    Text("Photo sent to \(Preferences.photoLogProvider.displayName) · \(Self.sentence(Preferences.photoLogProvider.pricingLine)) Your key, your data.")
                         .font(.caption2).foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.leading)
                 } else if usesDriftCloud {
