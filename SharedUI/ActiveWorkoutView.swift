@@ -28,6 +28,10 @@ struct ActiveWorkoutView: View {
     @Environment(\.scenePhase) var scenePhase
     var template: WorkoutTemplate? = nil
     var pastDate: Date? = nil  // Non-nil = logging a past workout (no timer)
+    /// Non-nil = editing this saved workout (operator 2026-12-06: "should be
+    /// able to edit workout after you save"). Same screen, prefilled with its
+    /// sets; Finish replaces them in place. Never a live session.
+    var editing: Workout? = nil
     /// How the PRESENTER closes this sheet. `@Environment(\.dismiss)` is not
     /// enough on Android: when this view is presented from inside another sheet
     /// (Coach chat → "start full body", AIChatView:168) every `dismiss()` in
@@ -75,6 +79,12 @@ struct ActiveWorkoutView: View {
     @State var activeRestSetID: UUID? = nil
     @State var workoutEnded = false  // prevents re-persisting after finish/cancel
     @State var showingCloseOptions = false
+    /// The saved workout being edited — from `editing`, or the one just
+    /// finished when the summary's Edit reopens it.
+    @State var editingID: Int64? = nil
+    @State var savedWorkoutID: Int64? = nil
+    /// The summary's Edit closes the summary but keeps this screen open.
+    @State var reopenForEdit = false
     /// Finish with nothing checked off / with unchecked sets — asks first.
     @State var finishPrompt: FinishPrompt? = nil
     @State var showingCompletionSheet = false
@@ -189,23 +199,31 @@ struct ActiveWorkoutView: View {
         Button { showingCloseOptions = true } label: {
             Image(systemName: sym("xmark.circle")).foregroundStyle(Theme.textSecondary)
         }
-        .confirmationDialog("Workout in progress", isPresented: $showingCloseOptions, titleVisibility: .visible) {
-            // Away time doesn't count once the sheet is closed — the clock
-            // resumes from trained time (see restoreSession).
-            Button("Minimize — resume anytime") { persistSession(); closeSheet() }
-            Button("Discard workout", role: .destructive) {
-                workoutEnded = true
-                WorkoutService.clearSession(); stopTimers(); closeSheet()
+        .confirmationDialog(isEditing ? "Discard your changes?" : "Workout in progress",
+                            isPresented: $showingCloseOptions, titleVisibility: .visible) {
+            if isEditing {
+                // The saved workout stays exactly as it was; nothing else is touched.
+                Button("Discard changes", role: .destructive) { workoutEnded = true; closeSheet() }
+                Button("Keep editing", role: .cancel) {}
+            } else {
+                // Away time doesn't count once the sheet is closed — the clock
+                // resumes from trained time (see restoreSession).
+                Button("Minimize — resume anytime") { persistSession(); closeSheet() }
+                Button("Discard workout", role: .destructive) {
+                    workoutEnded = true
+                    WorkoutService.clearSession(); stopTimers(); closeSheet()
+                }
+                Button("Keep going", role: .cancel) {}
             }
-            Button("Keep going", role: .cancel) {}
         } message: {
-            Text("Minimized workouts show as a bar you can resume from any tab. Discarding deletes the logged sets.")
+            Text(isEditing ? "The saved workout stays as it was."
+                 : "Minimized workouts show as a bar you can resume from any tab. Discarding deletes the logged sets.")
         }
     }
 
     @ViewBuilder private var finishButton: some View {
         if !exercises.isEmpty {
-            Button("Finish") { requestFinish() }.foregroundStyle(Theme.deficit)
+            Button(isEditing ? "Save" : "Finish") { requestFinish() }.foregroundStyle(Theme.deficit)
         }
     }
 
@@ -233,7 +251,7 @@ struct ActiveWorkoutView: View {
                             .textFieldStyle(.plain)
                             .font(.title3.weight(.bold))
                             .multilineTextAlignment(.center)
-                        if pastDate != nil {
+                        if !isLive {
                             // Past workout: date picker. Label-closure init +
                             // ClosedRange — the title-string and PartialRange
                             // forms are unavailable in SkipSwiftUI.
@@ -349,26 +367,30 @@ struct ActiveWorkoutView: View {
             // Finish saves straight away; it only asks when the log looks
             // unfinished (nothing checked off, or sets left unchecked).
             .confirmationDialog(
-                finishPrompt?.title ?? "",
+                isEditing && finishPrompt != .nothingLogged ? "Save changes?" : (finishPrompt?.title ?? ""),
                 isPresented: Binding(get: { finishPrompt != nil },
                                      set: { if !$0 { finishPrompt = nil } }),
                 titleVisibility: .visible
             ) {
                 if finishPrompt == .nothingLogged {
-                    Button("Discard workout", role: .destructive) {
+                    Button(isEditing ? "Discard changes" : "Discard workout", role: .destructive) {
                         finishPrompt = nil
                         workoutEnded = true
-                        WorkoutService.clearSession(); stopTimers(); closeSheet()
+                        // Editing: leave the saved workout and any live session alone.
+                        if !isEditing { WorkoutService.clearSession(); stopTimers() }
+                        closeSheet()
                     }
                 } else {
-                    Button("Finish workout") { finishPrompt = nil; saveWorkout() }
+                    Button(isEditing ? "Save" : "Finish workout") { finishPrompt = nil; saveWorkout() }
                 }
                 Button("Keep going", role: .cancel) { finishPrompt = nil }
             } message: {
                 Text(finishPrompt?.message ?? "")
             }
             .sheet(isPresented: $showingCompletionSheet) {
-                // Dismiss everything when completion sheet closes
+                // The summary's Edit keeps this screen open on the saved workout;
+                // otherwise closing the summary closes everything.
+                if reopenForEdit { reopenForEdit = false; DriftPlatform.uiRefreshKick?(); return }
                 onComplete(); closeSheet()
             } content: {
                 completionSheet()
@@ -379,6 +401,16 @@ struct ActiveWorkoutView: View {
                 if let pd = pastDate {
                     workoutDate = pd
                     workoutName = "Workout"
+                }
+                if let w = editing, let wid = w.id {
+                    editingID = wid
+                    workoutName = w.name
+                    workoutNotes = w.notes ?? ""
+                    workoutDate = DateFormatters.dateOnly.date(from: w.date) ?? Date()
+                    exercises = Self.editorExercises(from: (try? WorkoutService.fetchSets(forWorkout: wid)) ?? [])
+                    captureNotesBaseline()
+                    DriftPlatform.uiRefreshKick?()
+                    return
                 }
                 // Live workouts: restore session + start timer
                 if pastDate == nil {
@@ -439,7 +471,7 @@ struct ActiveWorkoutView: View {
                 // report 2026-11-27). An empty session can't pollute history:
                 // `finalizeAbandonedSession` skips sessions with no sets.
                 // Past-date logging has no live clock, so it keeps the old gate.
-                if Self.shouldPersistOnDismiss(workoutEnded: workoutEnded, isLive: pastDate == nil,
+                if Self.shouldPersistOnDismiss(workoutEnded: workoutEnded || isEditing, isLive: isLive,
                                                hasExercises: !exercises.isEmpty) {
                     persistSession()
                 }
@@ -454,7 +486,7 @@ struct ActiveWorkoutView: View {
                     // startTime. Past-date logging has NO live timer, so
                     // don't start one on foregrounding (it silently ticked
                     // a phantom clock for backdated workouts).
-                    if pastDate == nil {
+                    if isLive {
                         workoutTimer.invalidate()
                         startWorkoutTimer()
                     }
@@ -478,7 +510,7 @@ struct ActiveWorkoutView: View {
                         }
                     }
                 } else if newPhase == .background
-                            && Self.shouldPersistOnDismiss(workoutEnded: workoutEnded, isLive: pastDate == nil,
+                            && Self.shouldPersistOnDismiss(workoutEnded: workoutEnded || isEditing, isLive: isLive,
                                                            hasExercises: !exercises.isEmpty) {
                     // Persist immediately on background so a mid-workout app
                     // termination is recoverable — restoreSession() restores
@@ -525,18 +557,26 @@ struct ActiveWorkoutView: View {
             HStack(spacing: 10) {
                 shareButton
                 Button {
+                    // Back into this workout, now as an edit of the saved one.
+                    guard let wid = savedWorkoutID else { return }
+                    editingID = wid
+                    workoutDate = Date()
+                    reopenForEdit = true
+                    showingCompletionSheet = false
+                } label: {
+                    ActionTile(title: "Edit", systemImage: sym("pencil"))
+                }
+                .buttonStyle(.plain)
+                Button {
                     guard !templateSaved else { return }
                     saveAsTemplate(name: workoutName)
                     templateSaved = true
                     DriftPlatform.uiRefreshKick?()
                 } label: {
-                    Label(templateSaved ? "Template saved" : "Save as template",
-                          systemImage: sym(templateSaved ? "checkmark.circle.fill" : "doc.on.doc"))
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
+                    ActionTile(title: templateSaved ? "Saved" : "Template",
+                                       systemImage: sym(templateSaved ? "checkmark.circle.fill" : "doc.on.doc"))
                 }
-                .buttonStyle(.bordered)
-                .tint(templateSaved ? Theme.deficit : Theme.accent)
+                .buttonStyle(.plain)
             }
 
             friendShareSection
@@ -581,18 +621,16 @@ struct ActiveWorkoutView: View {
                 top.present(vc, animated: true)
             }
         } label: {
-            Label("Share", systemImage: sym("square.and.arrow.up"))
-                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+            ActionTile(title: "Share", systemImage: sym("square.and.arrow.up"))
         }
-        .buttonStyle(.bordered).tint(Theme.accent)
+        .buttonStyle(.plain)
         #else
         // Android: the text is final before this sheet presents, so
         // ShareLink's render-time snapshot (#967) can't bite here.
         ShareLink(item: completionShareText) {
-            Label("Share", systemImage: sym("square.and.arrow.up"))
-                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+            ActionTile(title: "Share", systemImage: sym("square.and.arrow.up"))
         }
-        .buttonStyle(.bordered).tint(Theme.accent)
+        .buttonStyle(.plain)
         #endif
     }
 
@@ -928,7 +966,7 @@ struct ActiveWorkoutView: View {
     /// Island (no-op off iOS). Minimize and finish are handled by
     /// `LiveWorkoutMonitor.refresh` once the sheet is gone.
     private func syncLiveActivity() {
-        guard pastDate == nil, !workoutEnded else { return }
+        guard isLive, !workoutEnded else { return }
         DriftPlatform.workoutActivity?.show(
             .live(workoutName: workoutName, startTime: startTime,
                   restEnd: restTimerActive ? restEndTime : nil))
@@ -1061,6 +1099,33 @@ struct ActiveWorkoutView: View {
         dismiss()
     }
 
+    /// Editing a saved workout — no clock, no rest timers, no resume session.
+    var isEditing: Bool { editing != nil || editingID != nil }
+    /// A workout happening now: live clock, Live Activity, resumable session.
+    var isLive: Bool { pastDate == nil && !isEditing }
+
+    /// Saved set rows → the editor's exercises, in logged order, every set
+    /// already checked off (they happened).
+    static func editorExercises(from sets: [WorkoutSet]) -> [ActiveExercise] {
+        var order: [String] = []
+        var grouped: [String: [WorkoutSet]] = [:]
+        for s in sets.sorted(by: { ($0.exerciseOrder, $0.setOrder) < ($1.exerciseOrder, $1.setOrder) }) {
+            if grouped[s.exerciseName] == nil { order.append(s.exerciseName) }
+            grouped[s.exerciseName, default: []].append(s)
+        }
+        return order.map { name in
+            let rows = grouped[name] ?? []
+            let byTime = rows.contains { $0.durationSec != nil && $0.reps == nil }
+            let unit = Preferences.weightUnit
+            let sets = rows.map { r in
+                ActiveSet(weight: r.weightLbs.map { unit.entryText(fromLbs: $0) } ?? "",
+                          reps: byTime ? (r.durationSec.map(String.init) ?? "") : (r.reps.map(String.init) ?? ""),
+                          done: true, isWarmup: r.isWarmup)
+            }
+            return ActiveExercise(name: name, sets: sets, previousSets: [], trackByTime: byTime)
+        }
+    }
+
     /// Write notes the user edited mid-workout back to the source template
     /// (#1169). Cheap no-op when nothing changed, so the 30s persist tick and
     /// the finish path can both call it.
@@ -1091,8 +1156,10 @@ struct ActiveWorkoutView: View {
         // before Finish would otherwise run AFTER clearSession() and
         // resurrect the session (2026-07-13 double-save field bug —
         // WorkoutService.saveSession also tombstones this at the service
-        // level; this guard is the cheap first line).
-        guard !workoutEnded else { return }
+        // level; this guard is the cheap first line). Editing a saved
+        // workout is never a resumable session — persisting it would overwrite
+        // a live workout the user minimized.
+        guard !workoutEnded, !isEditing else { return }
         syncNotesToTemplate()
         let sessionExercises = exercises.map { ex in
             WorkoutService.SavedSession.SessionExercise(
@@ -1347,13 +1414,14 @@ struct ActiveWorkoutView: View {
         // Celebrate BEFORE the auto-add below — the bonus set would otherwise
         // hide "exercise complete".
         celebrateSetDone(exerciseIndex: ei, setIndex: si)
-        // No rest countdown when backdating a past workout — nothing to rest for.
-        if pastDate == nil {
+        // No rest countdown when backdating or editing — nothing to rest for.
+        if isLive {
             startRest(exerciseID: exerciseID, setID: setID, duration: exercises[ei].restTime)
         }
-        // Auto-add next set prefilled with same weight/reps.
+        // Auto-add next set prefilled with same weight/reps — a live-workout
+        // convenience; while editing a saved workout it's just a stray row.
         let current = exercises[ei].sets[si]
-        if si == exercises[ei].sets.count - 1 && (!current.weight.isEmpty || !current.reps.isEmpty) {
+        if !isEditing, si == exercises[ei].sets.count - 1 && (!current.weight.isEmpty || !current.reps.isEmpty) {
             exercises[ei].sets.append(ActiveSet(weight: current.weight, reps: current.reps))
         }
     }
@@ -1430,7 +1498,7 @@ struct ActiveWorkoutView: View {
     }
 
     private func coachSessionContext() -> String {
-        let elapsed = pastDate != nil ? 0 : Int(Date().timeIntervalSince(startTime))
+        let elapsed = isLive ? Int(Date().timeIntervalSince(startTime)) : 0
         var parts = ["\(workoutName), \(formatWorkoutDuration(elapsed)) in"]
         for ex in exercises {
             let done = ex.sets.filter(\.done).count
@@ -1658,7 +1726,59 @@ struct ActiveWorkoutView: View {
         }
     }
 
+    /// The set rows to store: checked-off sets with a weight/reps/time; if
+    /// none were checked off, every filled-in set (so a log typed without
+    /// ticking still saves).
+    private func setRows(workoutId wid: Int64) -> [WorkoutSet] {
+        var allSets: [WorkoutSet] = []
+        for (ei, ex) in exercises.enumerated() {
+            let isDuration = ex.trackByTime
+            for (si, s) in ex.sets.enumerated() where s.done {
+                let w = ex.enteredWeightLbs(s.weight) ?? 0   // per-exercise lbs/kg option; comma decimals (#1022)
+                let r = Int(s.reps) ?? 0
+                let dur = isDuration ? (Int(s.reps) ?? 0) : nil // duration exercises store seconds in reps field
+                guard r > 0 || (isDuration && (dur ?? 0) > 0) else { continue }
+                allSets.append(WorkoutSet(workoutId: wid, exerciseName: ex.name, setOrder: si + 1,
+                                         weightLbs: w > 0 ? w : nil, reps: isDuration ? nil : r,
+                                         isWarmup: s.isWarmup || ex.isWarmupExercise,
+                                         durationSec: dur, exerciseOrder: ei))
+            }
+        }
+        if allSets.isEmpty {
+            for (ei, ex) in exercises.enumerated() {
+                let isDuration = ex.trackByTime
+                for (si, s) in ex.sets.enumerated() {
+                    let w = ex.enteredWeightLbs(s.weight) ?? 0
+                    let r = Int(s.reps) ?? 0
+                    let dur = isDuration ? (Int(s.reps) ?? 0) : nil
+                    guard r > 0 || (isDuration && (dur ?? 0) > 0) else { continue }
+                    allSets.append(WorkoutSet(workoutId: wid, exerciseName: ex.name, setOrder: si + 1,
+                                             weightLbs: w > 0 ? w : nil, reps: isDuration ? nil : r,
+                                             isWarmup: s.isWarmup || ex.isWarmupExercise,
+                                             durationSec: dur, exerciseOrder: ei))
+                }
+            }
+        }
+        return allSets
+    }
+
+    /// Save edits to an already-saved workout: details + sets replaced in one
+    /// transaction. No session cleanup (a live workout may be minimized
+    /// behind this one), no re-broadcast to friends, no summary.
+    private func saveEdits(to wid: Int64) {
+        workoutEnded = true
+        do {
+            try WorkoutService.replaceWorkout(
+                id: wid, name: workoutName,
+                date: DateFormatters.dateOnly.string(from: workoutDate),
+                notes: workoutNotes.isEmpty ? nil : workoutNotes,
+                sets: setRows(workoutId: wid))
+        } catch { Log.app.error("Edit workout: \(error.localizedDescription)") }
+        onComplete(); closeSheet()
+    }
+
     private func saveWorkout() {
+        if let wid = editingID { saveEdits(to: wid); return }
         FeatureUsage.record(TelemetryEvent.workoutFinished)
         // Before `workoutEnded` shuts the persist path down (#1169).
         syncNotesToTemplate()
@@ -1678,35 +1798,8 @@ struct ActiveWorkoutView: View {
                 Log.app.error("Save workout: no ID after save")
                 return
             }
-            var allSets: [WorkoutSet] = []
-            for (ei, ex) in exercises.enumerated() {
-                let isDuration = ex.trackByTime
-                for (si, s) in ex.sets.enumerated() where s.done {
-                    let w = ex.enteredWeightLbs(s.weight) ?? 0   // per-exercise lbs/kg option; comma decimals (#1022)
-                    let r = Int(s.reps) ?? 0
-                    let dur = isDuration ? (Int(s.reps) ?? 0) : nil // duration exercises store seconds in reps field
-                    guard r > 0 || (isDuration && (dur ?? 0) > 0) else { continue }
-                    allSets.append(WorkoutSet(workoutId: wid, exerciseName: ex.name, setOrder: si + 1,
-                                             weightLbs: w > 0 ? w : nil, reps: isDuration ? nil : r,
-                                             isWarmup: s.isWarmup || ex.isWarmupExercise,
-                                             durationSec: dur, exerciseOrder: ei))
-                }
-            }
-            if allSets.isEmpty {
-                for (ei, ex) in exercises.enumerated() {
-                    let isDuration = ex.trackByTime
-                    for (si, s) in ex.sets.enumerated() {
-                        let w = ex.enteredWeightLbs(s.weight) ?? 0
-                        let r = Int(s.reps) ?? 0
-                        let dur = isDuration ? (Int(s.reps) ?? 0) : nil
-                        guard r > 0 || (isDuration && (dur ?? 0) > 0) else { continue }
-                        allSets.append(WorkoutSet(workoutId: wid, exerciseName: ex.name, setOrder: si + 1,
-                                                 weightLbs: w > 0 ? w : nil, reps: isDuration ? nil : r,
-                                                 isWarmup: s.isWarmup || ex.isWarmupExercise,
-                                                 durationSec: dur, exerciseOrder: ei))
-                    }
-                }
-            }
+            let allSets = setRows(workoutId: wid)
+            savedWorkoutID = wid
             try WorkoutService.saveSets(allSets)
             // Snapshot the finished sets for the optional "send to a friend"
             // action in the completion sheet (workouts you do show up to friends).

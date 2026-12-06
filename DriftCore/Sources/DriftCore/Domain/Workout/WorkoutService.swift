@@ -44,6 +44,27 @@ public enum WorkoutService {
         }
     }
 
+    /// Save an edited workout in ONE transaction: its name, date and notes,
+    /// and its sets replaced by `sets` (operator 2026-12-06: "should be able
+    /// to edit workout after you save"). The user explicitly edited this
+    /// workout, so the old set rows go — but atomically: if any insert fails
+    /// the whole write rolls back and the workout keeps every set it had.
+    /// Duration and created-at are left as recorded.
+    public static func replaceWorkout(id: Int64, name: String, date: String, notes: String?,
+                                      sets: [WorkoutSet]) throws {
+        try db.writer.write { dbConn in
+            try dbConn.execute(
+                sql: "UPDATE workout SET name = ?, date = ?, notes = ? WHERE id = ?",
+                arguments: [name, date, notes, id])
+            try dbConn.execute(sql: "DELETE FROM workout_set WHERE workout_id = ?", arguments: [id])
+            for var s in sets {
+                s.id = nil
+                s.workoutId = id
+                try s.insert(dbConn)
+            }
+        }
+    }
+
     public static func saveSets(_ sets: [WorkoutSet]) throws {
         try db.writer.write { dbConn in
             for var s in sets { try s.insert(dbConn) }

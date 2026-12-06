@@ -109,7 +109,7 @@ struct TemplatePreviewSheet: View {
                             Button {
                                 onEditTemplate(template)
                             } label: {
-                                TemplateActionTile(title: "Edit", systemImage: sym("pencil"))
+                                ActionTile(title: "Edit", systemImage: sym("pencil"))
                             }
                             .buttonStyle(.plain)
 
@@ -120,7 +120,7 @@ struct TemplatePreviewSheet: View {
                                     onReload()
                                 }
                             } label: {
-                                TemplateActionTile(title: template.isFavorite ? "Unfavorite" : "Favorite",
+                                ActionTile(title: template.isFavorite ? "Unfavorite" : "Favorite",
                                                    systemImage: sym(template.isFavorite ? "star.slash" : "star"))
                             }
                             .buttonStyle(.plain)
@@ -130,7 +130,7 @@ struct TemplatePreviewSheet: View {
                             NavigationLink {
                                 ShareTemplateSheet(template: template)
                             } label: {
-                                TemplateActionTile(title: "Send", systemImage: sym("paperplane.fill"))
+                                ActionTile(title: "Send", systemImage: sym("paperplane.fill"))
                             }
                             .buttonStyle(.plain)
                         }
@@ -180,9 +180,9 @@ struct TemplatePreviewSheet: View {
     }
 }
 
-/// A compact icon-over-label action in a soft card — the template sheet's
-/// secondary actions, one row instead of a stack of tinted pills.
-struct TemplateActionTile: View {
+/// A compact icon-over-label action in a soft card — secondary actions in one
+/// even row instead of a stack of tinted pills (template sheet, workout summary).
+struct ActionTile: View {
     let title: String
     let systemImage: String
 

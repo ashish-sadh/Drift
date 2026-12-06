@@ -13,9 +13,9 @@ struct WorkoutDetailView: View {
     @State var showingShare = false
     @State var showingSaveTemplate = false
     @State var showingDeleteConfirm = false
-    @State var showingEditName = false
-    @State var editName = ""
-    @State var editNotes = ""
+    /// The full editor (the workout screen, prefilled) — add/remove
+    /// exercises and sets, rename, notes, date.
+    @State var showingEditor = false
     @State var saveTemplateName = ""
     @State var editingSet: WorkoutSet?
     @State var editSetWeight = ""
@@ -149,11 +149,9 @@ struct WorkoutDetailView: View {
                     // menu can be opened, so the text is populated.
                     ShareLink(item: shareText) { Label("Share", systemImage: sym("square.and.arrow.up")) }
                     #endif
-                    Button {
-                        editName = summary.workout.name
-                        editNotes = summary.workout.notes ?? ""
-                        showingEditName = true
-                    } label: { Label("Edit Name & Notes", systemImage: sym("pencil")) }
+                    if summary.workout.id != nil {
+                        Button { showingEditor = true } label: { Label("Edit Workout", systemImage: sym("pencil")) }
+                    }
                     Button { saveTemplateName = summary.workout.name; showingSaveTemplate = true } label: { Label("Save as Template", systemImage: sym("doc.on.doc")) }
                     if summary.workout.id != nil {
                         Divider()
@@ -220,16 +218,16 @@ struct WorkoutDetailView: View {
             }
         }
         #endif
-        .alert("Edit Workout", isPresented: $showingEditName) {
-            TextField("Workout name", text: $editName)
-            TextField("Notes (optional)", text: $editNotes)
-            Button("Save") {
-                if let wid = summary.workout.id, !editName.isEmpty {
-                    try? WorkoutService.updateWorkout(id: wid, name: editName, notes: editNotes.isEmpty ? nil : editNotes)
-                    onDelete?() // triggers parent reload
-                }
-            }
-            Button("Cancel", role: .cancel) {}
+        .sheet(isPresented: $showingEditor) {
+            ActiveWorkoutView(editing: summary.workout,
+                              onClose: { showingEditor = false },
+                              onComplete: {
+                                  // Back to a freshly loaded History with the edit in it.
+                                  onDelete?()
+                                  dismiss()
+                              })
+                // Swiping away would drop the edits silently — ✕ asks first.
+                .interactiveDismissDisabled(true)
         }
         #if os(Android)
         // Off the push animation: a synchronous fetch in onAppear runs during

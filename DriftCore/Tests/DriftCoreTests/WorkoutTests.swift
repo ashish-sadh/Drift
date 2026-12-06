@@ -2273,3 +2273,31 @@ private func sessionExercise(name: String, sets: [(w: String, r: String, done: B
         baseline: ["Bench Press": "6-8"])
     #expect(merged == nil, "a new exercise is not a note edit")
 }
+
+// MARK: - Edit a saved workout (operator 2026-12-06)
+
+@Test func replaceWorkout_swapsSetsAndDetailsInOneGo_keepsDuration() async throws {
+    let suffix = Int.random(in: 100000...999999)
+    var w = Workout(name: "Push \(suffix)", date: "2026-12-01", durationSeconds: 3000, notes: nil, createdAt: "x")
+    try WorkoutService.saveWorkout(&w)
+    guard let wid = w.id else { Issue.record("no workout id"); return }
+    defer { try? WorkoutService.deleteWorkout(id: wid) }
+    try WorkoutService.saveSets([
+        WorkoutSet(workoutId: wid, exerciseName: "Bench \(suffix)", setOrder: 1, weightLbs: 135, reps: 10, isWarmup: false),
+        WorkoutSet(workoutId: wid, exerciseName: "Bench \(suffix)", setOrder: 2, weightLbs: 135, reps: 8, isWarmup: false),
+    ])
+
+    try WorkoutService.replaceWorkout(id: wid, name: "Push A \(suffix)", date: "2026-11-30", notes: "felt strong", sets: [
+        WorkoutSet(workoutId: 0, exerciseName: "Bench \(suffix)", setOrder: 1, weightLbs: 145, reps: 8, isWarmup: false),
+        WorkoutSet(workoutId: 0, exerciseName: "Dips \(suffix)", setOrder: 1, weightLbs: nil, reps: 12, isWarmup: false, exerciseOrder: 1),
+    ])
+
+    let sets = try WorkoutService.fetchSets(forWorkout: wid)
+    #expect(sets.map(\.exerciseName) == ["Bench \(suffix)", "Dips \(suffix)"], "old sets replaced, new ones attached to THIS workout")
+    #expect(sets.first?.weightLbs == 145)
+    let saved = try WorkoutService.fetchWorkouts(limit: 500).first { $0.id == wid }
+    #expect(saved?.name == "Push A \(suffix)")
+    #expect(saved?.date == "2026-11-30")
+    #expect(saved?.notes == "felt strong")
+    #expect(saved?.durationSeconds == 3000, "an edit doesn't rewrite how long the session took")
+}
