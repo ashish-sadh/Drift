@@ -105,8 +105,8 @@ struct WeightTabView: View {
                 lastBodyFat: latestComp?.bodyFatPct,
                 lastBMI: latestComp?.bmi,
                 lastWater: latestComp?.waterPct,
-                onSave: { value, date in
-                    viewModel.addWeight(value: value, date: date)
+                onSave: { value, unit, date in
+                    viewModel.addWeight(value: value, unit: unit, date: date)
                 },
                 onSaveBodyComp: { comp in
                     var entry = comp
@@ -122,8 +122,8 @@ struct WeightTabView: View {
                 lastBodyFat: latestComp?.bodyFatPct,
                 lastBMI: latestComp?.bmi,
                 lastWater: latestComp?.waterPct,
-                onSave: { value, date in
-                    viewModel.addWeight(value: value, date: date)
+                onSave: { value, unit, date in
+                    viewModel.addWeight(value: value, unit: unit, date: date)
                 },
                 onSaveBodyComp: { comp in
                     var entry = comp
@@ -197,8 +197,8 @@ struct WeightTabView: View {
             if done { viewModel.loadEntries() }
         }
         .sheet(item: $editingEntry) { entry in
-            WeightEntryView(unit: viewModel.weightUnit, initialWeight: entry.weightKg, initialDate: entry.date) { value, date in
-                viewModel.addWeight(value: value, date: date)
+            WeightEntryView(unit: viewModel.weightUnit, initialWeight: entry.weightKg, initialDate: entry.date) { value, unit, date in
+                viewModel.addWeight(value: value, unit: unit, date: date)
             }
         }
     }

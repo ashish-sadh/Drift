@@ -109,9 +109,10 @@ final class WeightViewModel {
     // Milestone detection
     var milestoneMessage: String?
 
-    func addWeight(value: Double, date: Date = Date()) {
+    /// `unit` is what `value` was typed in; nil means the Settings unit.
+    func addWeight(value: Double, unit: WeightUnit? = nil, date: Date = Date()) {
         FeatureUsage.record(TelemetryEvent.weightLogged)
-        let kg = weightUnit.convertToKg(value)
+        let kg = (unit ?? weightUnit).convertToKg(value)
         var entry = WeightEntry(date: DateFormatters.dateOnly.string(from: date), weightKg: kg, source: "manual")
         do {
             // Check for milestone BEFORE saving (compare against existing entries)

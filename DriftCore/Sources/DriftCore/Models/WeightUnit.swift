@@ -54,6 +54,22 @@ public enum WeightUnit: String, CaseIterable, Codable, Sendable {
         return String(format: "%+.2f", convert(fromKg: rate)) + " \(displayName)/wk"
     }
 
+    // MARK: - Weigh-in field
+
+    /// Stored kg → weigh-in field text in this unit.
+    public func weighInText(fromKg kg: Double) -> String {
+        String(format: "%.1f", convert(fromKg: kg))
+    }
+
+    /// Field text after the user flips the weigh-in sheet's unit from this unit
+    /// to `newUnit`. An untouched prefill is a known weight, so it converts
+    /// (from the stored kg, not the rounded text). A typed number stays as
+    /// typed: the user is correcting the unit, not asking for a conversion.
+    public func weighInText(_ text: String, switchingTo newUnit: WeightUnit, prefillKg: Double?) -> String {
+        guard let prefillKg, text == weighInText(fromKg: prefillKg) else { return text }
+        return newUnit.weighInText(fromKg: prefillKg)
+    }
+
     // MARK: - Set-weight field round-trip
 
     /// The two halves of a typed set-weight field. Storage is always lbs

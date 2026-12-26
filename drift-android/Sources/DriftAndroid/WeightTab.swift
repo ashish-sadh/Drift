@@ -111,15 +111,15 @@ enum WeightGranularity: String, CaseIterable {
             : WeightChartSeries.daily(trendPoints, unit: unit)
     }
 
-    /// Mirrors `WeightViewModel.addWeight(value:date:)` — same unit handling,
+    /// Mirrors `WeightViewModel.addWeight(value:unit:date:)` — same unit handling,
     /// same milestone rule (`WeightMilestone`, Tier-0 tested), same upsert.
     /// Editing an existing weigh-in comes through here too: `saveWeightEntry`
     /// upserts by date, exactly as iOS does.
-    func addWeight(value: Double, date: Date) {
-        // Read the unit at log time, never from a snapshot: a Settings change
-        // between process start and now must decide how this value is stored (#1088).
+    func addWeight(value: Double, unit entryUnit: WeightUnit, date: Date) {
+        // Stored by the unit the sheet showed when the user hit Save. The
+        // Settings unit, read live (#1088), only words the milestone message.
         let unit = Preferences.weightUnit
-        let kg = unit.convertToKg(value)
+        let kg = entryUnit.convertToKg(value)
         FeatureUsage.record(TelemetryEvent.weightLogged)
         // Milestone compares against the history BEFORE this entry is saved.
         milestoneMessage = WeightMilestone.message(newWeightKg: kg,
@@ -249,7 +249,7 @@ struct WeightTab: View {
                     lastBodyFat: request.lastComp?.bodyFatPct,
                     lastBMI: request.lastComp?.bmi,
                     lastWater: request.lastComp?.waterPct,
-                    onSave: { value, date in store.addWeight(value: value, date: date) },
+                    onSave: { value, unit, date in store.addWeight(value: value, unit: unit, date: date) },
                     onSaveBodyComp: { comp in store.saveBodyComposition(comp) }
                 )
             }

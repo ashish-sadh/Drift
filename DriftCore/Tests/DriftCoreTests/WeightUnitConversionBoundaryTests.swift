@@ -16,6 +16,19 @@ import Testing
         #expect(abs(WeightUnit.kg.convertToLbs(10) - 22.0462) < 0.000_001)
     }
 
+    @Test func flippingWeighInUnitConvertsUntouchedPrefill() {
+        let text = WeightUnit.lbs.weighInText(fromKg: 72.5)
+        #expect(text == "159.8")
+        #expect(WeightUnit.lbs.weighInText(text, switchingTo: .kg, prefillKg: 72.5) == "72.5")
+        #expect(WeightUnit.kg.weighInText("72.5", switchingTo: .lbs, prefillKg: 72.5) == "159.8")
+    }
+
+    @Test func flippingWeighInUnitKeepsTypedNumber() {
+        #expect(WeightUnit.lbs.weighInText("72.5", switchingTo: .kg, prefillKg: nil) == "72.5")
+        #expect(WeightUnit.lbs.weighInText("71", switchingTo: .kg, prefillKg: 72.5) == "71")
+        #expect(WeightUnit.lbs.weighInText("", switchingTo: .kg, prefillKg: nil) == "")
+    }
+
     @Test func bodyAndExerciseConversionsRoundTripFractionalValues() {
         for value in [0.0, 0.25, 137.5, 1_000.125] {
             let pounds = WeightUnit.lbs.convert(fromKg: value)

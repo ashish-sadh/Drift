@@ -386,6 +386,19 @@ import Testing
     #expect(await vm.allEntries.count == 1)
 }
 
+@Test func weightAddStoresByEntryUnitNotSettingsUnit() async throws {
+    let db = try AppDatabase.empty()
+    let vm = await WeightViewModel(database: db)
+    let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+
+    await vm.addWeight(value: 72.5, unit: .kg)
+    await vm.addWeight(value: 159.8, unit: .lbs, date: yesterday)
+
+    let entries = await vm.allEntries
+    #expect(entries.count == 2)
+    #expect(entries.allSatisfy { abs($0.weightKg - 72.5) < 0.05 })
+}
+
 @Test func weightDeleteDoesNotAffectOtherEntries() async throws {
     let db = try AppDatabase.empty()
     let vm = await WeightViewModel(database: db)

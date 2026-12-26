@@ -6,19 +6,24 @@ import DriftCore
 /// edit-a-weigh-in affordance — on BOTH platforms since #1143 (Android's
 /// weight-only `AddWeightSheet` is gone; this file is the single source).
 struct WeightEntryView: View {
+    /// The Settings unit: the starting selection, which the user can flip per entry.
     let unit: WeightUnit
     var initialWeight: Double? = nil
     var initialDate: String? = nil
     var lastBodyFat: Double? = nil
     var lastBMI: Double? = nil
     var lastWater: Double? = nil
-    let onSave: (Double, Date) -> Void
+    /// The value as typed, the unit it was typed in, and the date.
+    let onSave: (Double, WeightUnit, Date) -> Void
     var onSaveBodyComp: ((BodyComposition) -> Void)? = nil
 
     // Not `private`: Skip Fuse can't bridge private @State/@Environment, and the
     // Android compile error points at line 1 rather than the member.
     @Environment(\.dismiss) var dismiss
     @State var weightText = ""
+    /// nil until the user flips the toggle. Applies to this entry only; the
+    /// Settings preference is never written from here.
+    @State var pickedUnit: WeightUnit?
     @State var selectedDate = Date()
     // Body composition (optional, collapsed by default)
     @State var showBodyComp = false
@@ -30,6 +35,8 @@ struct WeightEntryView: View {
     @State var boneMassText = ""
     @State var visceralFatText = ""
 
+    var entryUnit: WeightUnit { pickedUnit ?? unit }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -37,8 +44,14 @@ struct WeightEntryView: View {
                     HStack {
                         NumericField("0.0", text: $weightText)
                             .font(.title.monospacedDigit())
-                        Text(unit.displayName)
-                            .foregroundStyle(Theme.textSecondary)
+                        Picker("Weight unit", selection: Binding(get: { entryUnit }, set: { switchUnit(to: $0) })) {
+                            ForEach([WeightUnit.lbs, WeightUnit.kg], id: \.self) { u in
+                                Text(u.displayName).tag(u)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 120)
                     }
                 }
 
@@ -57,8 +70,8 @@ struct WeightEntryView: View {
                                          placeholder: lastWater.map { String(format: "%.1f", $0) })
 
                         DisclosureGroup("More", isExpanded: $showMore) {
-                            BodyCompFieldRow(icon: "figure.strengthtraining.traditional", label: "Muscle", text: $muscleMassText, unit: unit.displayName)
-                            BodyCompFieldRow(icon: "bone", label: "Bone", text: $boneMassText, unit: unit.displayName)
+                            BodyCompFieldRow(icon: "figure.strengthtraining.traditional", label: "Muscle", text: $muscleMassText, unit: entryUnit.displayName)
+                            BodyCompFieldRow(icon: "bone", label: "Bone", text: $boneMassText, unit: entryUnit.displayName)
                             BodyCompFieldRow(icon: "circle.dotted.and.circle", label: "Visceral Fat", text: $visceralFatText)
                         }
                     }
@@ -77,7 +90,7 @@ struct WeightEntryView: View {
             }
             .onAppear {
                 if let w = initialWeight {
-                    weightText = String(format: "%.1f", unit.convert(fromKg: w))
+                    weightText = entryUnit.weighInText(fromKg: w)
                 }
                 if let d = initialDate, let parsed = DateFormatters.dateOnly.date(from: d) {
                     selectedDate = parsed
@@ -94,9 +107,14 @@ struct WeightEntryView: View {
         Double(s.replacingOccurrences(of: ",", with: "."))
     }
 
+    private func switchUnit(to newUnit: WeightUnit) {
+        weightText = entryUnit.weighInText(weightText, switchingTo: newUnit, prefillKg: initialWeight)
+        pickedUnit = newUnit
+    }
+
     private func save() {
         guard let value = decimal(weightText), value > 0 else { return }
-        onSave(value, selectedDate)
+        onSave(value, entryUnit, selectedDate)
 
         // Save body comp if any fields filled
         let comp = BodyComposition(
@@ -104,10 +122,10 @@ struct WeightEntryView: View {
             bodyFatPct: decimal(bodyFatText),
             bmi: decimal(bmiText),
             waterPct: decimal(waterText),
-            // #1005: Muscle/Bone are entered in the user's unit (lbs for lbs users) but
+            // #1005: Muscle/Bone are entered in the sheet's selected unit but
             // stored as kg — convert instead of storing the raw lbs value.
-            muscleMassKg: decimal(muscleMassText).map { unit.convertToKg($0) },
-            boneMassKg: decimal(boneMassText).map { unit.convertToKg($0) },
+            muscleMassKg: decimal(muscleMassText).map { entryUnit.convertToKg($0) },
+            boneMassKg: decimal(boneMassText).map { entryUnit.convertToKg($0) },
             visceralFat: decimal(visceralFatText)
         )
         if comp.hasData {
