@@ -89,7 +89,12 @@ struct FastingCard: View {
                 FastingView()
             }
             // A fast ended from the "logged food" bar — stop the ticking ring.
+            // Fuse has no Combine onReceive, so Android re-reads on reappear.
+            #if os(Android)
+            .onAppear { reload() }
+            #else
             .onReceive(NotificationCenter.default.publisher(for: .fastingChanged)) { _ in reload() }
+            #endif
     }
 
     @ViewBuilder var content: some View {
@@ -401,7 +406,7 @@ struct FastingView: View {
                             .foregroundStyle(earned.contains(b) ? Theme.textSecondary : Theme.textQuaternary)
                     }
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel(b.title + (earned.contains(b) ? ", earned" : ", locked"))
+                    .accessibilityLabel(Text(b.title + (earned.contains(b) ? ", earned" : ", locked")))
                 }
             }
         }
